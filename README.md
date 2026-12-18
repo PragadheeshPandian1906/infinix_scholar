@@ -1,103 +1,209 @@
 # ScholarAI
 
-**AI-Powered Scholarship Eligibility, Recommendation, Verification, and Application Management System**
+ScholarAI is a scholarship eligibility, discovery, document verification, and application management app. It uses Expo/React Native, an Express/TypeScript API, Supabase, and a Python FastAPI service for recommendations and OCR.
 
-ScholarAI connects a **React Native (Expo + Expo Router)** mobile-first app, an **Express + TypeScript** backend, **Supabase (Auth, PostgreSQL + RLS, Private Storage)**, **Gemini AI** (backend-only RAG & writing assistant), and a **Python FastAPI ML/OCR service**.
-
----
-
-## Architecture Overview
+## Project layout
 
 ```text
-ScholarAI/
-├── frontend/             # React Native + Expo + Expo Router (TypeScript)
-├── backend/              # Node.js + Express + TypeScript + Supabase + Gemini
-├── ml/                   # Python + FastAPI + Tesseract/PyPDF OCR + TF-IDF Recommender
-└── supabase/migrations/  # PostgreSQL schema, RLS policies, storage policies, demo seeds
+infinix_scholar/
+├── frontend/             # Expo mobile and web app
+├── backend/              # Express API
+├── ml/                   # FastAPI recommendations and OCR
+└── supabase/migrations/  # Database schema, policies, and seed data
 ```
 
-### Database Architecture (`supabase/migrations/`)
-1. `001_schema.sql`: 11 normalized tables (`profiles`, `student_details`, `scholarships`, `student_documents`, `document_verification_results`, `applications`, `application_documents`, `application_status_history`, `saved_scholarships`, `chatbot_messages`, `notifications`) with foreign keys, indexes, unique constraints, and `handle_new_user()` trigger enforcing `role = 'student'` on public signups.
-2. `002_rls_and_storage.sql`: Row Level Security policies using non-recursive `is_admin()` helper + private `student-documents` Storage bucket policies.
-3. `003_seed_demo_data.sql`: 6 clearly tagged `[DEMO]` sample scholarships (`is_demo = true`, `data_source = 'demo_sample'`).
-4. `004_admin_provisioning_guide.sql`: Instructions to promote a Supabase Auth user to `admin` safely.
-5. `005_signup_profile_phone.sql`: Saves the optional phone number from signup metadata in `profiles`.
+## Requirements
 
----
+- Node.js and npm
+- Python 3.10 or later
+- A Supabase project
+- Tesseract OCR installed on the PC for image and scanned-PDF OCR
+- Expo Go on a phone for mobile testing
 
-## Environment Setup
+On Windows, the default Tesseract location is `C:\Program Files\Tesseract-OCR\tesseract.exe`.
 
-Copy each `.env.example` to `.env` and fill in your own credentials (never commit `.env` files):
+## Supabase setup
 
-1. **Frontend (`frontend/.env`):**
-   - `EXPO_PUBLIC_SUPABASE_URL`
-   - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-   - `EXPO_PUBLIC_BACKEND_URL` — **Use your computer's reachable LAN IP** (e.g., `http://192.168.1.25:5000`) when testing on a physical phone with Expo Go (`localhost` on a phone refers to the phone itself). When running the web app at `localhost`, it automatically targets the backend at `localhost:5000`.
-2. **Backend (`backend/.env`):**
-   - `PORT` (default `5000`)
-   - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `ML_SERVICE_URL` (default `http://127.0.0.1:8000`)
-   - `GEMINI_API_KEY`
-   - `ALLOWED_ORIGINS`
-3. **ML Service (`ml/.env`):**
-   - `PORT` (default `8000`)
-   - `TESSERACT_CMD` (optional on Windows if `tesseract` is already on `PATH`)
+In the Supabase project, open **SQL Editor** and run these files once, in order:
 
----
+1. `supabase/migrations/001_schema.sql`
+2. `supabase/migrations/002_rls_and_storage.sql`
+3. `supabase/migrations/003_seed_demo_data.sql`
+4. `supabase/migrations/005_signup_profile_phone.sql`
 
-## Running All Three Services
+`004_admin_provisioning_guide.sql` is a guide, not a required schema migration. Student registrations are created by the backend as confirmed users, so they do not need email verification.
 
-### 1. Apply Supabase Migrations
-Run `001_schema.sql`, `002_rls_and_storage.sql`, `003_seed_demo_data.sql`, and `005_signup_profile_phone.sql` in your Supabase SQL Editor. Student accounts are created by the backend as email-confirmed users, so signup does not require email verification. Keep `SUPABASE_SERVICE_ROLE_KEY` private in `backend/.env`.
+## Environment files
 
-### 2. Start Python ML Service (`ml/`)
+Create or update these files. Never commit secrets, and never put a Supabase service-role key or Gemini key in the frontend.
+
+### `frontend/.env`
+
+```env
+EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
+EXPO_PUBLIC_BACKEND_URL=http://YOUR_PC_WIFI_IPV4:5000
+```
+
+For a physical phone, replace `YOUR_PC_WIFI_IPV4` with the **IPv4 Address** shown under **Wireless LAN adapter Wi-Fi** by `ipconfig` (not the Default Gateway). For example:
+
+```env
+EXPO_PUBLIC_BACKEND_URL=http://192.168.1.25:5000
+```
+
+The IP can change when you change networks. Update it and restart Expo when that happens. When the web app is opened at `localhost`, the frontend automatically uses `localhost:5000`.
+
+### `backend/.env`
+
+```env
+PORT=5000
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-private-service-role-key
+ML_SERVICE_URL=http://127.0.0.1:8000
+GEMINI_API_KEY=your-gemini-api-key
+ALLOWED_ORIGINS=http://localhost:8081
+```
+
+### `ml/.env`
+
+```env
+PORT=8000
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+```
+
+`TESSERACT_CMD` is optional if `tesseract` is already on `PATH`. Restart the ML service after changing this file.
+
+## Install dependencies (first run)
+
+Run these commands from separate PowerShell terminals.
+
+### ML service
+
 ```powershell
-cd d:\infinix_hack\ml
+cd D:\infinix_hack\infinix_scholar\ml
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### Backend
+
+```powershell
+cd D:\infinix_hack\infinix_scholar\backend
+npm install
+```
+
+### Frontend
+
+```powershell
+cd D:\infinix_hack\infinix_scholar\frontend
+npm install
+```
+
+## Run the app
+
+Keep all three services running in separate terminals.
+
+### 1. Start ML/OCR
+
+```powershell
+cd D:\infinix_hack\infinix_scholar\ml
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-### 3. Start Express Backend (`backend/`)
+### 2. Start the backend
+
 ```powershell
-cd d:\infinix_hack\backend
+cd D:\infinix_hack\infinix_scholar\backend
 npm run dev
 ```
 
-### 4. Start Expo Frontend (`frontend/`)
+The backend should report that it is listening on port `5000`.
+
+### 3. Start Expo
+
 ```powershell
-cd d:\infinix_hack\frontend
-npx expo start
+cd D:\infinix_hack\infinix_scholar\frontend
+npx expo start --lan
 ```
-Scan the QR code with **Expo Go** (ensure phone and PC are on the same Wi-Fi network and `EXPO_PUBLIC_BACKEND_URL` uses your PC's LAN IP), or press `w` for web preview.
 
----
+Open **Expo Go** on the phone and scan the QR code. The PC and phone should be on the same Wi-Fi. Expo tunnel mode is optional and may require an Expo login:
 
-## Testing Instructions
+```powershell
+npx expo start --tunnel --clear
+```
 
-- **ML Service (`ml/`):**
-  ```powershell
-  cd d:\infinix_hack\ml
-  .\.venv\Scripts\python.exe -m pytest -v
-  ```
-- **Backend (`backend/`):**
-  ```powershell
-  cd d:\infinix_hack\backend
-  npm run build
-  npm test
-  ```
-- **Frontend (`frontend/`):**
-  ```powershell
-  cd d:\infinix_hack\frontend
-  npm run typecheck
-  ```
+For web preview instead:
 
----
+```powershell
+npx expo start --web
+```
 
-## End-to-End Demonstration Workflow
+## Verify connectivity
 
-1. **Student Registration & Profile:** Open the app -> Register a new Student account -> Sign in -> Go to **Profile -> Edit Profile** and fill in CGPA, family income, degree, department, state, and year.
-2. **Document Vault & OCR:** Open **Documents** -> Select document type (e.g., `income_certificate` or `marksheet`) -> Upload a PDF or image -> Inspect **OCR Verification Results** (decision support only).
-3. **Discovery, Eligibility & Gap Analyzer:** Open **Scholarships**, **Eligibility**, **Recommended for You**, and **Gap Analyzer** to inspect deterministic pass/fail criteria and missing items.
-4. **AI Assistant (English / Tamil):** Open **AI Chat** to ask questions grounded in retrieved scholarships, or **AI Writer** to generate an editable Statement of Purpose.
-5. **Apply & Track:** Open an eligible scholarship -> **Apply Now** -> Attach documents -> Edit SOP -> **Save Draft** -> **Review & Submit**.
-6. **Admin Review:** Sign in via **Admin Portal** (using a user promoted via `004_admin_provisioning_guide.sql`) -> Review pending application & OCR findings -> Approve or request additional documents -> Student receives a status notification.
+Open these URLs on the PC:
+
+- `http://127.0.0.1:5000/health` — expect `"success": true` and `"ml_service_reachable": true`.
+- `http://127.0.0.1:8000/health` — expect `"status": "ok"` and `"tesseract_configured": true`.
+
+On the phone, open `http://YOUR_PC_WIFI_IPV4:5000/health` in its browser. If this does not load, the phone cannot reach the backend, so registration and OCR uploads from the app will fail too.
+
+If the phone cannot reach the backend while both devices are on the same Wi-Fi:
+
+1. Confirm `frontend/.env` contains the PC's current Wi-Fi IPv4 address.
+2. Keep the backend terminal running; it must listen on `0.0.0.0:5000`.
+3. In Windows Defender Firewall, allow Node.js or inbound TCP port `5000` on **Private** networks. Do not turn the firewall off.
+4. Avoid guest Wi-Fi or networks with client/device isolation.
+
+## OCR behavior and troubleshooting
+
+- Uploads support PDF, JPEG, PNG, and WEBP files up to 10 MB.
+- Text-based PDFs are read with `pypdf`. Pages without embedded text are rendered with `pypdfium2` and passed to Tesseract.
+- Images are read with Tesseract. Use clear, upright, high-resolution scans for best results.
+- OCR is decision support only; it does not prove document authenticity and must not automatically reject an application.
+- Supporting documents are optional for initial application submission. Scholarship document lists are guidance; an administrator may request documents during review.
+
+If OCR fails:
+
+1. Confirm the phone can open the backend `/health` URL above.
+2. Confirm backend health reports `ml_service_reachable: true`.
+3. Confirm ML health reports `tesseract_configured: true`.
+4. On Windows, run `& 'C:\Program Files\Tesseract-OCR\tesseract.exe' --version` and check `TESSERACT_CMD` in `ml/.env`.
+5. Restart the ML service after changing its environment. If the result says no readable text, try a clearer image or scanned PDF.
+
+The backend falls back to manual review if the ML service is unavailable. A phone-side `Failed to connect` message is a network/backend connection problem, not an OCR extraction result.
+
+## Admin account setup
+
+There are no default admin credentials. Register a student account, then run this in Supabase SQL Editor using that account's email:
+
+```sql
+UPDATE public.profiles
+SET role = 'admin'
+WHERE email = 'admin@example.com'
+RETURNING id, email, role;
+```
+
+Sign out and sign back in through **Admin Portal Login**. Public registration always assigns the student role.
+
+## Tests
+
+```powershell
+cd D:\infinix_hack\infinix_scholar\ml
+.\.venv\Scripts\python.exe -m pytest -v
+
+cd D:\infinix_hack\infinix_scholar\backend
+npm run build
+npm test
+
+cd D:\infinix_hack\infinix_scholar\frontend
+npm run typecheck
+```
+
+## Demo workflow
+
+1. Register a student and sign in.
+2. Complete **Profile → Edit Profile** with academic and financial details.
+3. Upload a marksheet or income certificate in **Documents** and inspect **OCR Verification Results**.
+4. Browse scholarships, eligibility results, recommendations, and the gap analyzer.
+5. Create and submit an application; attach supporting documents if available. An administrator may request documents during review.
+6. Sign in as a provisioned admin to review applications and OCR findings.

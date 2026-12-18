@@ -113,7 +113,7 @@ export default function AdminScholarshipFormScreen() {
           <InputField label="Eligible Courses (comma-separated)" value={courses} onChangeText={setCourses} />
           <InputField label="Eligible States (comma-separated)" value={states} onChangeText={setStates} />
           <InputField label="Eligible Academic Years (comma-separated)" value={years} onChangeText={setYears} />
-          <InputField label="Required Document Types (comma-separated)" value={requiredDocs} onChangeText={setRequiredDocs} />
+          <InputField label="Suggested Document Types (optional at submission; comma-separated)" value={requiredDocs} onChangeText={setRequiredDocs} />
           <InputField label="Deadline (YYYY-MM-DD)" value={deadline} onChangeText={setDeadline} />
           <InputField label="Official URL (optional)" value={officialUrl} onChangeText={setOfficialUrl} autoCapitalize="none" />
 

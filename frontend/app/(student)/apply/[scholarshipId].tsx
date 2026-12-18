@@ -123,19 +123,20 @@ export default function ApplyScholarshipScreen() {
           <Card>
             <Text style={Typography.h3}>{sch.name}</Text>
             <Text style={Typography.caption}>
-              Required documents: {(sch.required_documents || []).map((d) => d.replace(/_/g, ' ')).join(', ')}
+              Suggested documents (optional for now): {(sch.required_documents || []).map((d) => d.replace(/_/g, ' ')).join(', ') || 'None specified'}
             </Text>
+            <Text style={Typography.caption}>You can submit your application without attaching documents. An administrator may request them during review.</Text>
           </Card>
 
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={Typography.h3}>Attach Documents ({selectedDocIds.length})</Text>
+              <Text style={Typography.h3}>Supporting Documents ({selectedDocIds.length})</Text>
               <Pressable onPress={() => router.push('/(student)/documents')}>
                 <Text style={{ color: Colors.primary, fontWeight: '600', fontSize: 13 }}>Upload More</Text>
               </Pressable>
             </View>
             {docs.length === 0 ? (
-              <Text style={Typography.caption}>No uploaded documents found. Upload documents first.</Text>
+              <Text style={Typography.caption}>No uploaded documents found. You can submit without attachments or upload documents if available.</Text>
             ) : (
               docs.map((doc) => {
                 const selected = selectedDocIds.includes(doc.id);

@@ -40,7 +40,7 @@ All protected endpoints require `Authorization: Bearer <supabase_access_token>`.
 ## Applications (`/api/applications`)
 - `GET /api/applications` — Student's applications with attached documents & status history.
 - `POST /api/applications/draft` — Create/update draft (`scholarship_id`, `statement_of_purpose`, `answers`, `document_ids`) + compute rule-based risk indicator.
-- `POST /api/applications/:id/submit` — Validate profile, SOP, and required documents; submit application; record status history & notification.
+- `POST /api/applications/:id/submit` — Validate profile and SOP, then submit; supporting documents are optional initially and may be requested during review.
 
 ## AI Assistant (`/api/chat`)
 - `GET /api/chat/history` — Conversation history.

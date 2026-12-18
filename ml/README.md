@@ -1,32 +1,38 @@
-# ScholarAI ML Service
+# ScholarAI ML and OCR Service
 
-FastAPI microservice providing:
-- Explainable weighted + TF-IDF content-based scholarship recommendations (`POST /ml/recommendations`)
-- OCR extraction and profile-consistency decision support (`POST /ml/ocr/verify`)
+FastAPI service for scholarship recommendations and document OCR.
 
-## Recommendation Design
+- `POST /ml/recommendations` ranks scholarships with explainable criteria and TF-IDF similarity.
+- `POST /ml/ocr/verify` extracts document text and compares selected fields with the student's profile.
+- Text PDFs use `pypdf`; scanned PDF pages are rendered with `pypdfium2` and read with Tesseract.
+- JPEG, PNG, and WEBP images are read with Tesseract.
 
-Weights (100-point scale):
-- Academic performance (`25`): CGPA / percentage headroom above minimum requirements
-- Financial fit (`20`): Family income relative to maximum income cap
-- Course & department (`20`): Exact course match + TF-IDF cosine similarity over descriptions
-- Location (`10`): State / All-India match
-- Achievements & sports (`10`): Sports requirement check + TF-IDF similarity
-- Deadline urgency (`10`): Highlights upcoming deadlines
-- Eligibility bonus (`5`): Prioritizes `eligible` over `incomplete` and `not_eligible`
+OCR results are decision support only and do not prove document authenticity.
 
-No supervised ML model is claimed as trained without verified real-world training labels.
+## Windows setup
 
-## Running Locally
+Install Tesseract OCR. The default installation path is:
+
+```text
+C:\Program Files\Tesseract-OCR\tesseract.exe
+```
+
+In `ml/.env`, set `TESSERACT_CMD` to the executable path if Tesseract is not already on `PATH`.
+
+Install Python dependencies and run the service:
 
 ```powershell
-cd d:\infinix_hack\ml
-.\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+cd D:\infinix_hack\infinix_scholar\ml
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+
+Health check: `http://127.0.0.1:8000/health`. It should report `"status": "ok"` and `"tesseract_configured": true`.
 
 ## Tests
 
 ```powershell
+cd D:\infinix_hack\infinix_scholar\ml
 .\.venv\Scripts\python.exe -m pytest -v
 ```

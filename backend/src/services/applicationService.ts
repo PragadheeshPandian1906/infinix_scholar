@@ -149,15 +149,6 @@ export async function submitApplication(userId: string, applicationId: string) {
     })
     .filter(Boolean);
 
-  const attachedSet = new Set(attachedTypes);
-  const missingDocs = (scholarship.required_documents || []).filter((doc) => !attachedSet.has(doc));
-  if (missingDocs.length > 0) {
-    throw new AppError(
-      400,
-      `Attach all required documents before submitting: ${missingDocs.map((d) => d.replace(/_/g, ' ')).join(', ')}`,
-    );
-  }
-
   if (!app.statement_of_purpose || String(app.statement_of_purpose).trim().length < 20) {
     throw new AppError(400, 'Please provide a Statement of Purpose (at least 20 characters) before submitting');
   }

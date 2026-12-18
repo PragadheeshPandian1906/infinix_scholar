@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from app.main import app
+from app.services.ocr_service import _parse_fields
 
 client = TestClient(app)
 
@@ -101,3 +102,42 @@ def test_ocr_verify_detects_income_text_from_generated_image():
     assert body["document_type"] == "income_certificate"
     assert "decision_support_notice" in body
     assert body["verification_result"] in {"match", "incomplete", "mismatch"}
+
+
+def test_ocr_verify_reads_scanned_pdf_pages():
+    img = Image.new("RGB", (900, 300), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.text(
+        (20, 30),
+        "INCOME CERTIFICATE\nStudent Name: Ananya Krishnan\nAnnual Income: Rs 200000\nDate: 2026-11-01",
+        fill="black",
+    )
+    buf = io.BytesIO()
+    img.save(buf, format="PDF")
+    buf.seek(0)
+
+    res = client.post(
+        "/ml/ocr/verify",
+        files={"file": ("income.pdf", buf.getvalue(), "application/pdf")},
+        data={
+            "document_type": "income_certificate",
+            "profile_context": '{"full_name": "Ananya Krishnan", "annual_family_income": 200000}',
+        },
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["extracted_data"]["ocr_engine"] == "pypdf+tesseract"
+    assert body["extracted_data"]["income_amount"] == 200000
+
+
+def test_marksheet_parser_handles_candidate_label_and_ocr_missing_decimal():
+    fields = _parse_fields(
+        "NAME OF THE CANDIDATE: Example Student REGISTER NUMBER: 12345\n"
+        "CGPA: 986\nDate: 29-Jan-2026",
+        "marksheet",
+    )
+
+    assert fields["student_name"] == "Example Student"
+    assert fields["cgpa"] == 9.86
+    assert fields["date"] == "29-Jan-2026"

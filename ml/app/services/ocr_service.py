@@ -5,8 +5,9 @@ import re
 from datetime import datetime
 from typing import Optional
 
-from PIL import Image
+from PIL import Image, ImageOps
 from pypdf import PdfReader
+import pypdfium2 as pdfium
 import pytesseract
 
 from app.config import get_settings
@@ -24,7 +25,12 @@ DOCUMENT_KEYWORDS: dict[str, list[str]] = {
 }
 
 
-def extract_text_from_bytes(file_bytes: bytes, filename: str, content_type: str) -> tuple[str, str]:
+def extract_text_from_bytes(
+    file_bytes: bytes,
+    filename: str,
+    content_type: str,
+    document_type: str = "other",
+) -> tuple[str, str]:
     """
     Returns (extracted_text, extraction_engine).
     Handles PDFs via pypdf and images via pytesseract with safe fallback.
@@ -38,19 +44,70 @@ def extract_text_from_bytes(file_bytes: bytes, filename: str, content_type: str)
         try:
             reader = PdfReader(io.BytesIO(file_bytes))
             pages = [page.extract_text() or "" for page in reader.pages]
-            text = "\n".join(pages).strip()
-            if text:
-                return text, "pypdf"
-            return "", "pypdf_empty"
         except Exception as exc:
             return f"", f"pypdf_error:{exc}"
 
+        pages_to_ocr = [index for index, page_text in enumerate(pages) if not page_text.strip()]
+        if not pages_to_ocr:
+            return "\n".join(pages).strip(), "pypdf"
+
+        try:
+            pdf_document = pdfium.PdfDocument(file_bytes)
+            try:
+                for index in pages_to_ocr:
+                    page = pdf_document[index]
+                    try:
+                        bitmap = page.render(scale=2)
+                        try:
+                            image = bitmap.to_pil()
+                            try:
+                                pages[index] = _image_to_text(image, document_type)
+                            finally:
+                                image.close()
+                        finally:
+                            bitmap.close()
+                    finally:
+                        page.close()
+            finally:
+                pdf_document.close()
+            return "\n".join(pages).strip(), "pypdf+tesseract"
+        except Exception as exc:
+            return "\n".join(pages).strip(), f"pdf_ocr_error:{exc}"
+
     try:
-        image = Image.open(io.BytesIO(file_bytes))
-        text = pytesseract.image_to_string(image)
-        return text.strip(), "tesseract"
+        with Image.open(io.BytesIO(file_bytes)) as image:
+            text = _image_to_text(image, document_type)
+        return text, "tesseract"
     except Exception as exc:
         return "", f"ocr_unavailable:{exc}"
+
+
+def _image_to_text(image: Image.Image, document_type: str) -> str:
+    oriented = ImageOps.exif_transpose(image).convert("RGB")
+    try:
+        text = pytesseract.image_to_string(oriented).strip()
+        if document_type != "marksheet":
+            return text
+
+        gray = ImageOps.grayscale(oriented)
+        try:
+            top = int(gray.height * 0.80)
+            bottom = int(gray.height * 0.91)
+            score_table = gray.crop((0, top, gray.width, bottom))
+            scale = min(4, max(1, 3200 // max(1, score_table.width)))
+            if scale > 1:
+                score_table = score_table.resize(
+                    (score_table.width * scale, score_table.height * scale),
+                    Image.Resampling.LANCZOS,
+                )
+            score_table = ImageOps.autocontrast(score_table)
+            table_text = pytesseract.image_to_string(score_table, config="--psm 6").strip()
+        finally:
+            gray.close()
+
+        return "\n".join(part for part in (table_text, text) if part)
+    finally:
+        oriented.close()
 
 
 def _parse_fields(text: str, document_type: str) -> dict:
@@ -68,7 +125,7 @@ def _parse_fields(text: str, document_type: str) -> dict:
         return extracted
 
     name_match = re.search(
-        r"(?:name\s*(?:of\s*student)?|student\s*name|certified\s*that\s*(?:mr\.|ms\.|mrs\.)?)\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{2,50})",
+        r"(?:name\s*(?:of\s*(?:the\s*)?(?:student|candidate))?|(?:student|candidate)\s*name|certified\s*that\s*(?:mr\.|ms\.|mrs\.)?)\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?=\s+(?:register\s+number|semester|department|degree|mode|campus|month|year)\b|[\r\n]|$)",
         text,
         re.IGNORECASE,
     )
@@ -84,22 +141,31 @@ def _parse_fields(text: str, document_type: str) -> dict:
         extracted["institution"] = inst_match.group(1).strip().splitlines()[0].strip()
 
     date_match = re.search(
-        r"(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})",
+        r"(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[-\s][A-Za-z]{3,9}[-\s]\d{2,4})",
         text,
+        re.IGNORECASE,
     )
     if date_match:
         extracted["date"] = date_match.group(1)
 
-    cgpa_match = re.search(r"(?:cgpa|gpa)\s*[:\-]?\s*(\d{1,2}(?:\.\d{1,2})?)", text, re.IGNORECASE)
+    cgpa_match = re.search(
+        r"(?:cgpa[t]?|gpa)\s*[:\-]?\s*(\d{1,3}\s*(?:[.,]\s*\d{1,2})?)",
+        text,
+        re.IGNORECASE,
+    )
     if cgpa_match:
-        val = float(cgpa_match.group(1))
-        if 0 <= val <= 10:
+        val = _parse_bounded_number(cgpa_match.group(1), 10)
+        if val is not None:
             extracted["cgpa"] = val
 
-    pct_match = re.search(r"(?:percentage|marks|score)\s*[:\-]?\s*(\d{1,3}(?:\.\d{1,2})?)\s*%?", text, re.IGNORECASE)
+    pct_match = re.search(
+        r"(?:percentage|marks|score)\s*[:\-]?\s*(\d{1,3}\s*(?:[.,]\s*\d{1,2})?)\s*%?",
+        text,
+        re.IGNORECASE,
+    )
     if pct_match:
-        val = float(pct_match.group(1))
-        if 0 <= val <= 100:
+        val = _parse_bounded_number(pct_match.group(1), 100)
+        if val is not None:
             extracted["marks_or_percentage"] = val
 
     income_match = re.search(
@@ -115,6 +181,28 @@ def _parse_fields(text: str, document_type: str) -> dict:
             pass
 
     return extracted
+
+
+def _parse_bounded_number(raw_value: str, maximum: float) -> Optional[float]:
+    normalized = "".join(raw_value.split()).replace(",", ".")
+    try:
+        value = float(normalized)
+    except ValueError:
+        return None
+
+    if 0 <= value <= maximum:
+        return value
+    if "." in normalized or not normalized.isdigit() or len(normalized) not in (2, 3):
+        return None
+
+    positions = range(1, len(normalized))
+    if maximum > 10:
+        positions = reversed(range(1, len(normalized)))
+    for position in positions:
+        candidate = float(f"{normalized[:position]}.{normalized[position:]}")
+        if 0 <= candidate <= maximum:
+            return candidate
+    return None
 
 
 def _check_expiry(date_str: Optional[str], document_type: str) -> bool:
@@ -137,7 +225,7 @@ def analyze_document(
     document_type: str,
     profile: ProfileCheckContext,
 ) -> OcrVerificationResponse:
-    text, engine = extract_text_from_bytes(file_bytes, filename, content_type)
+    text, engine = extract_text_from_bytes(file_bytes, filename, content_type, document_type)
     extracted = _parse_fields(text, document_type)
     extracted["ocr_engine"] = engine
 

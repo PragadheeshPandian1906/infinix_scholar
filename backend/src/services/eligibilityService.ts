@@ -290,7 +290,7 @@ export function analyzeScholarshipGap(
 
   if (missingDocuments.length > 0) {
     nextSteps.push(
-      `Upload the required supporting documents: ${missingDocuments.map((d) => d.replace(/_/g, ' ')).join(', ')}.`,
+      `Consider uploading these supporting documents when available: ${missingDocuments.map((d) => d.replace(/_/g, ' ')).join(', ')}. You can submit the application without them for now.`,
     );
   }
 
@@ -311,7 +311,7 @@ export function analyzeScholarshipGap(
   }
 
   if (nextSteps.length === 0) {
-    nextSteps.push('You satisfy all criteria and have all required documents ready. Proceed to apply before the deadline.');
+    nextSteps.push('You satisfy all criteria. Proceed to apply before the deadline; supporting documents can be provided later if requested.');
   }
 
   return {

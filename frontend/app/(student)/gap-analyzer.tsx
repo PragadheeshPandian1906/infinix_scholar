@@ -110,20 +110,25 @@ export default function GapAnalyzerScreen() {
           </Card>
 
           <Card>
-            <Text style={Typography.h3}>Document Readiness</Text>
-            <Text style={Typography.caption}>
-              Uploaded: {gap.uploadedDocuments.length} / {gap.requiredDocuments.length}
-            </Text>
-            {gap.missingDocuments.length === 0 ? (
+            <Text style={Typography.h3}>Supporting Document Readiness</Text>
+            <Text style={Typography.caption}>Documents are optional for initial submission and can be provided later if requested.</Text>
+            {gap.requiredDocuments.length === 0 ? (
+              <Text style={Typography.caption}>No supporting documents are listed for this scholarship.</Text>
+            ) : gap.missingDocuments.length === 0 ? (
               <Text style={{ color: Colors.success, fontWeight: '600' }}>
-                All required documents are uploaded.
+                All suggested supporting documents are uploaded.
               </Text>
             ) : (
               gap.missingDocuments.map((doc) => (
-                <Text key={doc} style={{ color: Colors.danger }}>
-                  • Missing: {doc.replace(/_/g, ' ')}
+                <Text key={doc} style={{ color: Colors.warning }}>
+                  • Not uploaded yet: {doc.replace(/_/g, ' ')}
                 </Text>
               ))
+            )}
+            {gap.requiredDocuments.length > 0 && (
+              <Text style={Typography.caption}>
+                Uploaded: {gap.uploadedDocuments.length} / {gap.requiredDocuments.length} suggested documents
+              </Text>
             )}
           </Card>
 
