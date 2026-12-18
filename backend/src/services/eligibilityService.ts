@@ -26,6 +26,25 @@ export function evaluateEligibility(
   const missingProfileFields: string[] = [];
   const failedReasons: string[] = [];
 
+  // 0. Opening date check
+  if (scholarship.opening_date) {
+    const openingDate = new Date(scholarship.opening_date);
+    const todayMidnight = new Date(today.toISOString().slice(0, 10));
+    if (!Number.isNaN(openingDate.getTime())) {
+      const opened = openingDate <= todayMidnight;
+      criteria.push({
+        criterion: 'Scholarship Opening Date',
+        required: `Applications open on ${scholarship.opening_date}`,
+        studentValue: opened ? 'Open' : 'Not open yet',
+        status: opened ? 'passed' : 'failed',
+        explanation: opened
+          ? `Scholarship application period has opened.`
+          : `Scholarship application period opens on ${scholarship.opening_date}.`,
+      });
+      if (!opened) failedReasons.push(`Scholarship application period has not opened yet (${scholarship.opening_date}).`);
+    }
+  }
+
   // 1. Deadline check
   const deadlineDate = new Date(scholarship.deadline);
   const todayMidnight = new Date(today.toISOString().slice(0, 10));

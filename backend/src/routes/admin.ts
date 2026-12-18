@@ -11,18 +11,53 @@ const router = Router();
 router.use(requireAuth, requireRole('admin'));
 
 // Admin Dashboard Overview & Analytics
-router.get('/overview', async (_req, res) => {
+router.get('/overview', async (req, res) => {
   const supabase = getSupabaseAdmin();
+  const range = typeof req.query.range === 'string' ? req.query.range : 'all';
+  const startQuery = typeof req.query.start === 'string' ? req.query.start : '';
+  const endQuery = typeof req.query.end === 'string' ? req.query.end : '';
+  const now = new Date();
 
-  const [{ count: totalStudents }, { data: scholarships }, { data: applications }] = await Promise.all([
+  let start: Date | null = null;
+  if (range === '7d') start = new Date(now.getTime() - 7 * 86400000);
+  if (range === '30d') start = new Date(now.getTime() - 30 * 86400000);
+  if (range === '90d') start = new Date(now.getTime() - 90 * 86400000);
+  if (range === 'year') start = new Date(now.getFullYear(), 0, 1);
+  if (range === 'custom' && startQuery) {
+    const parsed = new Date(`${startQuery}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) start = parsed;
+  }
+
+  let end: Date | null = null;
+  if (range === 'custom' && endQuery) {
+    const parsed = new Date(`${endQuery}T23:59:59.999`);
+    if (!Number.isNaN(parsed.getTime())) end = parsed;
+  }
+
+  const [
+    { count: totalStudents },
+    { data: studentProfiles },
+    { data: studentDetails },
+    { data: scholarships },
+    { data: applications },
+  ] = await Promise.all([
     supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'student'),
-    supabase.from('scholarships').select('id, name, is_active'),
-    supabase.from('applications').select('id, status, scholarship_id, created_at'),
+    supabase.from('profiles').select('id').eq('role', 'student'),
+    supabase.from('student_details').select('user_id, profile_completion'),
+    supabase.from('scholarships').select('id, name, is_active, deadline'),
+    supabase
+      .from('applications')
+      .select('id, user_id, status, scholarship_id, created_at')
+      .order('created_at', { ascending: true }),
   ]);
 
-  const appRows = applications ?? [];
-  const schRows = scholarships ?? [];
-  const schNameById = new Map(schRows.map((s) => [s.id, s.name]));
+  const allApps = applications ?? [];
+  const inRange = allApps.filter((app) => {
+    const created = new Date(app.created_at);
+    if (start && created < start) return false;
+    if (end && created > end) return false;
+    return true;
+  });
 
   const statusDistribution: Record<string, number> = {
     draft: 0,
@@ -34,15 +69,21 @@ router.get('/overview', async (_req, res) => {
     rejected: 0,
   };
   const byScholarshipCount: Record<string, number> = {};
+  const byScholarshipStatus: Record<string, Record<string, number>> = {};
   const trendByDate: Record<string, number> = {};
 
-  for (const app of appRows) {
+  for (const app of inRange) {
     statusDistribution[app.status] = (statusDistribution[app.status] || 0) + 1;
     byScholarshipCount[app.scholarship_id] = (byScholarshipCount[app.scholarship_id] || 0) + 1;
+    byScholarshipStatus[app.scholarship_id] ??= {};
+    byScholarshipStatus[app.scholarship_id][app.status] =
+      (byScholarshipStatus[app.scholarship_id][app.status] || 0) + 1;
     const day = String(app.created_at).slice(0, 10);
     trendByDate[day] = (trendByDate[day] || 0) + 1;
   }
 
+  const schRows = scholarships ?? [];
+  const schNameById = new Map(schRows.map((s) => [s.id, s.name]));
   const applicationsByScholarship = Object.entries(byScholarshipCount)
     .map(([scholarshipId, count]) => ({
       scholarship_id: scholarshipId,
@@ -51,28 +92,77 @@ router.get('/overview', async (_req, res) => {
     }))
     .sort((a, b) => b.count - a.count);
 
+  const scholarshipPerformance = applicationsByScholarship.map((item) => {
+    const status = byScholarshipStatus[item.scholarship_id] || {};
+    const pending =
+      (status.submitted || 0) +
+      (status.under_review || 0) +
+      (status.documents_required || 0) +
+      (status.resubmitted || 0) +
+      (status.draft || 0);
+    return {
+      ...item,
+      approved: status.approved || 0,
+      rejected: status.rejected || 0,
+      pending,
+    };
+  });
+
   const pendingApplications =
     (statusDistribution.submitted || 0) +
     (statusDistribution.under_review || 0) +
     (statusDistribution.documents_required || 0) +
     (statusDistribution.resubmitted || 0);
+  const approvedApplications = statusDistribution.approved || 0;
+  const rejectedApplications = statusDistribution.rejected || 0;
+  const decidedApplications = approvedApplications + rejectedApplications;
+  const approvalRate = decidedApplications > 0
+    ? Math.round((approvedApplications / decidedApplications) * 100)
+    : 0;
+
+  const studentRows = studentProfiles ?? [];
+  const detailRows = studentDetails ?? [];
+  const completeUserIds = new Set(
+    detailRows
+      .filter((detail) => Number(detail.profile_completion ?? 0) >= 100)
+      .map((detail) => detail.user_id),
+  );
+  const studentsWhoApplied = new Set(inRange.map((app) => app.user_id)).size;
+  const completedProfiles = studentRows.filter((student) => completeUserIds.has(student.id)).length;
+  const expiredScholarships = schRows.filter(
+    (scholarship) =>
+      !scholarship.is_active ||
+      (scholarship.deadline && new Date(scholarship.deadline) < new Date(new Date().toISOString().slice(0, 10))),
+  ).length;
 
   res.json({
     success: true,
     data: {
       summary: {
-        total_students: totalStudents ?? 0,
+        total_students: totalStudents ?? studentRows.length,
+        completed_profiles: completedProfiles,
+        incomplete_profiles: Math.max(0, (totalStudents ?? studentRows.length) - completedProfiles),
+        students_who_applied: studentsWhoApplied,
         total_scholarships: schRows.length,
-        active_scholarships: schRows.filter((s) => s.is_active).length,
-        total_applications: appRows.length,
+        active_scholarships: schRows.filter((scholarship) => scholarship.is_active).length,
+        expired_scholarships: expiredScholarships,
+        scholarships_receiving_applications: applicationsByScholarship.length,
+        total_applications: inRange.length,
+        submitted_applications: statusDistribution.submitted || 0,
+        under_review_applications: statusDistribution.under_review || 0,
+        approved_applications: approvedApplications,
+        rejected_applications: rejectedApplications,
         pending_applications: pendingApplications,
-        approved_applications: statusDistribution.approved || 0,
-        rejected_applications: statusDistribution.rejected || 0,
+        documents_required_applications: statusDistribution.documents_required || 0,
+        draft_applications: statusDistribution.draft || 0,
+        resubmitted_applications: statusDistribution.resubmitted || 0,
+        approval_rate: approvalRate,
       },
       analytics: {
         status_distribution: statusDistribution,
         applications_by_scholarship: applicationsByScholarship,
-        most_popular_scholarships: applicationsByScholarship.slice(0, 5),
+        most_popular_scholarships: applicationsByScholarship.slice(0, 10),
+        scholarship_performance: scholarshipPerformance,
         application_trends: Object.entries(trendByDate)
           .map(([date, count]) => ({ date, count }))
           .sort((a, b) => a.date.localeCompare(b.date)),

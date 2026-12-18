@@ -99,3 +99,43 @@ export const writingAssistantSchema = z.object({
   prompt_question: z.string().max(1000).optional(),
   language: z.enum(['en', 'ta']).default('en'),
 });
+
+export const additionalInformationSchema = z.object({
+  active_backlogs: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  historical_backlogs: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  attendance_percentage: z.coerce.number().min(0).max(100).nullable().optional(),
+  family_members_count: z.coerce.number().int().min(1).max(100).nullable().optional(),
+  earning_members_count: z.coerce.number().int().min(0).max(100).optional(),
+  dependents_count: z.coerce.number().int().min(0).max(100).optional(),
+  siblings_studying_count: z.coerce.number().int().min(0).max(100).optional(),
+  monthly_household_expenses: z.coerce.number().min(0).nullable().optional(),
+  career_goals: z.string().max(2000).nullable().optional(),
+  leadership_experience: z.string().max(2000).nullable().optional(),
+  volunteer_experience: z.string().max(2000).nullable().optional(),
+  special_circumstances: z.string().max(2000).nullable().optional(),
+}).superRefine((value, ctx) => {
+  if (value.family_members_count != null) {
+    if (value.earning_members_count != null && value.earning_members_count > value.family_members_count) {
+      ctx.addIssue({ code: 'custom', path: ['earning_members_count'], message: 'Earning members cannot exceed family members' });
+    }
+    if (value.dependents_count != null && value.dependents_count > value.family_members_count) {
+      ctx.addIssue({ code: 'custom', path: ['dependents_count'], message: 'Dependents cannot exceed family members' });
+    }
+  }
+});
+
+export const semesterPerformanceSchema = z.object({
+  semester_number: z.coerce.number().int().min(1).max(16),
+  cgpa: z.coerce.number().min(0).max(10),
+  academic_year: z.string().max(20).nullable().optional(),
+});
+
+export const achievementSchema = z.object({
+  title: z.string().min(1).max(200),
+  category: z.enum(['Academic','Sports','Cultural','Technical','Leadership','Social Service','Other']),
+  achievement_level: z.enum(['College','District','State','National','International','Certification / Grade']),
+  achievement_year: z.coerce.number().int().min(1900).max(2100),
+  description: z.string().max(2000).nullable().optional(),
+  certificate_path: z.string().max(1000).nullable().optional(),
+  verification_status: z.enum(['pending','verified','rejected']).optional(),
+});

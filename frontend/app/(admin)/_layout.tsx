@@ -51,6 +51,13 @@ export default function AdminLayout() {
           tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart-outline" size={size} color={String(color)} />,
         }}
       />
+      <Tabs.Screen
+        name="student-intelligence"
+        options={{
+          title: 'Intelligence',
+          tabBarIcon: ({ color, size }) => <Ionicons name="sparkles-outline" size={size} color={String(color)} />,
+        }}
+      />
 
       <Tabs.Screen name="student/[id]" options={{ href: null }} />
       <Tabs.Screen name="scholarship-form" options={{ href: null }} />

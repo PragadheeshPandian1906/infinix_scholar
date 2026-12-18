@@ -13,6 +13,8 @@ import notificationRoutes from './routes/notifications.js';
 import profileRoutes from './routes/profile.js';
 import recommendationRoutes from './routes/recommendations.js';
 import scholarshipRoutes from './routes/scholarships.js';
+import additionalInformationRoutes from './routes/additionalInformation.js';
+import intelligenceRoutes from './routes/intelligence.js';
 
 export function createApp() {
   const app = express();
@@ -65,6 +67,8 @@ export function createApp() {
   app.use('/api/chat', chatRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/additional-information', additionalInformationRoutes);
+  app.use('/api/admin/intelligence', intelligenceRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ success: false, error: 'Route not found' });

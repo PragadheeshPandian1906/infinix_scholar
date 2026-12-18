@@ -34,8 +34,9 @@ Use the Supabase project whose URL is configured as `SUPABASE_URL` in `backend/.
 3. `supabase/migrations/003_seed_demo_data.sql`
 4. `supabase/migrations/005_signup_profile_phone.sql`
 5. `supabase/migrations/006_application_lifecycle_security.sql`
+6. `supabase/migrations/007_rule_based_student_intelligence.sql`
 
-If the project already has migrations 001–005 applied, run only `006_application_lifecycle_security.sql`; do not rerun earlier files. If you are unsure which migrations were applied, check the project's schema before running them again. Avoid rerunning the schema and RLS files against an existing setup.
+If the project already has migrations 001–006 applied, run `007_rule_based_student_intelligence.sql`. If migrations 001–005 are applied but 006 is missing, run 006 first, then 007. If you are unsure which migrations were applied, check the project's schema before running them again. Avoid rerunning the schema and RLS files against an existing setup.
 
 `004_admin_provisioning_guide.sql` is instructions, not a migration to run. To provision an admin, create the user in **Authentication → Users**, then follow the SQL example in that guide to set the user's profile role to `admin`. Public registration always creates student accounts.
 

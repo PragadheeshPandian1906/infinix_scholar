@@ -11,7 +11,7 @@ function RouteGuard() {
     if (loading) return;
 
     const first = segments[0];
-    const inAuthGroup = first === '(auth)' || first === 'onboarding' || first === undefined;
+    const inAuthGroup = first === '(auth)' || first === 'onboarding';
 
     if (!session || !profile) {
       if (first === '(student)' || first === '(admin)') {
