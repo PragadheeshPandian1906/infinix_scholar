@@ -79,6 +79,11 @@ export const applicationDraftSchema = z.object({
 export const applicationReviewSchema = z.object({
   status: z.enum(['under_review', 'documents_required', 'approved', 'rejected']),
   admin_comments: z.string().max(2000).optional(),
+  requested_documents: z
+    .array(documentTypeEnum)
+    .max(8)
+    .refine((documents) => new Set(documents).size === documents.length, 'Documents must be unique')
+    .optional(),
 });
 
 export const chatRequestSchema = z.object({

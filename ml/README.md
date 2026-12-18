@@ -2,12 +2,21 @@
 
 FastAPI service for scholarship recommendations and document OCR.
 
-- `POST /ml/recommendations` ranks scholarships with explainable criteria and TF-IDF similarity.
+- `POST /ml/recommendations` ranks only deterministically eligible scholarships with a trained Random Forest when the model artifact is available. Incomplete and ineligible scholarships retain the rule-based weighted fallback ranking.
 - `POST /ml/ocr/verify` extracts document text and compares selected fields with the student's profile.
 - Text PDFs use `pypdf`; scanned PDF pages are rendered with `pypdfium2` and read with Tesseract.
 - JPEG, PNG, and WEBP images are read with Tesseract.
 
 OCR results are decision support only and do not prove document authenticity.
+
+The recommendation model is trained on generated synthetic relevance data under `ml/data/`. Its labels represent synthetic matching preferences, not real scholarship awards or student outcomes. Rebuild the model and evaluation report with:
+
+```powershell
+cd D:\infinix_hack\infinix_scholar\ml
+.\.venv\Scripts\python.exe -m scripts.train_recommendation_model
+```
+
+The command writes `data/synthetic_matching_pairs.csv`, `models/recommender.joblib`, and `reports/recommendation_metrics.json` inside `ml/`. The report includes Precision@5, Recall@5, and NDCG@5 for held-out synthetic student profiles.
 
 ## Windows setup
 

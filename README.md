@@ -30,6 +30,7 @@ In the Supabase project, open **SQL Editor** and run these files once, in order:
 2. `supabase/migrations/002_rls_and_storage.sql`
 3. `supabase/migrations/003_seed_demo_data.sql`
 4. `supabase/migrations/005_signup_profile_phone.sql`
+5. `supabase/migrations/006_application_lifecycle_security.sql`
 
 `004_admin_provisioning_guide.sql` is a guide, not a required schema migration. Student registrations are created by the backend as confirmed users, so they do not need email verification.
 
@@ -160,7 +161,12 @@ If the phone cannot reach the backend while both devices are on the same Wi-Fi:
 - Text-based PDFs are read with `pypdf`. Pages without embedded text are rendered with `pypdfium2` and passed to Tesseract.
 - Images are read with Tesseract. Use clear, upright, high-resolution scans for best results.
 - OCR is decision support only; it does not prove document authenticity and must not automatically reject an application.
+- Scholarship recommendations use deterministic eligibility checks first, then a synthetic-relevance model to rank eligible matches when its ML artifact is available. The model does not predict actual scholarship awards; see [ml/README.md](./ml/README.md).
 - Supporting documents are optional for initial application submission. Scholarship document lists are guidance; an administrator may request documents during review.
+- Gemini receives public scholarship details and the question or writing prompt entered by the user; student profile, income, document, and application records are not sent as model context. Avoid entering sensitive identifiers in prompts. AI Writer drafts use placeholders for personal facts and require student review.
+- Application status changes are stored in `application_status_history`. A document request moves an application to `documents_required`; the student's next submission is recorded as `resubmitted`, after which an administrator resumes review.
+- Every submitted/resubmitted version is saved as a read-only application snapshot for admin review.
+- Run `006_application_lifecycle_security.sql` after the existing migrations to enable `resubmitted`, store requested document types and submission snapshots, restrict direct status/verification edits, and atomically record authorized transitions and history.
 
 If OCR fails:
 

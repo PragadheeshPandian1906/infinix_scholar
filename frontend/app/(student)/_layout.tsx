@@ -61,6 +61,7 @@ export default function StudentLayout() {
       <Tabs.Screen name="documents" options={{ href: null }} />
       <Tabs.Screen name="document-verification" options={{ href: null }} />
       <Tabs.Screen name="apply/[scholarshipId]" options={{ href: null }} />
+      <Tabs.Screen name="application/[id]" options={{ href: null }} />
       <Tabs.Screen name="ai-assistant" options={{ href: null }} />
       <Tabs.Screen name="notifications" options={{ href: null }} />
       <Tabs.Screen name="settings" options={{ href: null }} />

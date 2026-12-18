@@ -21,6 +21,7 @@ export default function StudentDashboardScreen() {
   const [completion, setCompletion] = useState(0);
   const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [applications, setApplications] = useState<ScholarshipApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,9 @@ export default function StudentDashboardScreen() {
       ]);
       setCompletion(profData.profile_completion);
       setRecommendations(recData.recommendations.slice(0, 3));
-      setNotifications(notifData.filter((n) => !n.is_read).slice(0, 3));
+      const unreadNotifications = notifData.filter((n) => !n.is_read);
+      setUnreadCount(unreadNotifications.length);
+      setNotifications(unreadNotifications.slice(0, 3));
       setApplications(appData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dashboard');
@@ -49,8 +52,6 @@ export default function StudentDashboardScreen() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
-
-  const unreadCount = notifications.length;
 
   return (
     <ScreenContainer

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Speech from 'expo-speech';
 import { Card, ErrorBanner, LoadingState, ScreenContainer } from '../../components/ui';
@@ -23,7 +23,7 @@ export default function ChatbotScreen() {
         const lastWithSession = hist.find((m) => m.session_id);
         if (lastWithSession?.session_id) setSessionId(lastWithSession.session_id);
       })
-      .catch(() => {})
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load chat history'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -41,7 +41,7 @@ export default function ChatbotScreen() {
         session_id: string;
         language: SupportedLanguage;
         answer: string;
-        sources: Array<{ scholarship_id: string; name: string; source: string; deadline: string }>;
+        sources: NonNullable<ChatMessageItem['sources']>;
       }>('/api/chat', {
         method: 'POST',
         body: { message: trimmed, language, session_id: sessionId },
@@ -61,6 +61,14 @@ export default function ChatbotScreen() {
   const speakText = (text: string, lang: SupportedLanguage) => {
     Speech.stop();
     Speech.speak(text, { language: lang === 'ta' ? 'ta-IN' : 'en-IN' });
+  };
+
+  const openSource = async (url: string) => {
+    try {
+      await Linking.openURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open scholarship source');
+    }
   };
 
   return (
@@ -124,11 +132,25 @@ export default function ChatbotScreen() {
               {msg.sources && msg.sources.length > 0 && (
                 <View style={styles.sourcesBox}>
                   <Text style={[Typography.caption, { fontWeight: '700' }]}>Retrieved Sources:</Text>
-                  {msg.sources.slice(0, 3).map((s) => (
-                    <Text key={s.scholarship_id} style={Typography.caption}>
-                      • {s.name} ({s.source}, due {s.deadline})
-                    </Text>
-                  ))}
+                  {msg.sources.slice(0, 3).map((s) => {
+                    const officialUrl = s.official_url;
+                    return (
+                      <View key={s.scholarship_id} style={styles.sourceRow}>
+                        {officialUrl ? (
+                          <Pressable onPress={() => openSource(officialUrl)}>
+                          <Text style={[Typography.caption, { color: Colors.primary, fontWeight: '600' }]}>
+                            {s.name} ↗
+                          </Text>
+                          </Pressable>
+                        ) : (
+                          <Text style={Typography.caption}>{s.name}</Text>
+                        )}
+                        <Text style={Typography.caption}>
+                          {s.source}, due {s.deadline}
+                        </Text>
+                      </View>
+                    );
+                  })}
                 </View>
               )}
             </View>
@@ -200,6 +222,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
     marginTop: 4,
   },
+  sourceRow: { gap: 2, paddingTop: 4 },
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm },
   input: {
     flex: 1,

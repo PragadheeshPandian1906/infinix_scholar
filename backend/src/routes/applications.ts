@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import {
+  getStudentApplication,
   listStudentApplications,
   saveApplicationDraft,
   submitApplication,
@@ -13,6 +14,11 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const apps = await listStudentApplications(req.user!.id);
   res.json({ success: true, data: apps });
+});
+
+router.get('/:id', async (req, res) => {
+  const application = await getStudentApplication(req.user!.id, String(req.params.id));
+  res.json({ success: true, data: application });
 });
 
 router.post('/draft', async (req, res) => {

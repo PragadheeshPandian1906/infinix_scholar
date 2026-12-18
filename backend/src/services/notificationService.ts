@@ -65,26 +65,48 @@ export async function createNotification(input: {
     related_application_id: input.relatedApplicationId ?? null,
   });
   if (error) {
-    console.error('[Notification Error]', error.message);
+    throw new AppError(500, error.message);
   }
 }
 
 export async function syncStudentSmartAlerts(userId: string) {
   const supabase = getSupabaseAdmin();
 
-  const [{ data: profile }, { data: details }, { data: docs }, { data: scholarships }, { data: apps }, { data: existingNotifs }] =
-    await Promise.all([
-      supabase.from('profiles').select('full_name, phone').eq('id', userId).single(),
-      supabase.from('student_details').select('*').eq('user_id', userId).maybeSingle(),
-      supabase.from('student_documents').select('document_type').eq('user_id', userId),
-      supabase.from('scholarships').select('*').eq('is_active', true),
-      supabase.from('applications').select('id, scholarship_id, status').eq('user_id', userId),
-      supabase
-        .from('notifications')
-        .select('type, related_scholarship_id, created_at')
-        .eq('user_id', userId)
-        .gte('created_at', new Date(Date.now() - 3 * 86400000).toISOString()),
-    ]);
+  const [
+    profileResult,
+    detailsResult,
+    docsResult,
+    scholarshipsResult,
+    applicationsResult,
+    notificationsResult,
+  ] = await Promise.all([
+    supabase.from('profiles').select('full_name, phone').eq('id', userId).single(),
+    supabase.from('student_details').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('student_documents').select('document_type').eq('user_id', userId),
+    supabase.from('scholarships').select('*').eq('is_active', true),
+    supabase.from('applications').select('id, scholarship_id, status').eq('user_id', userId),
+    supabase
+      .from('notifications')
+      .select('type, related_scholarship_id, created_at')
+      .eq('user_id', userId)
+      .gte('created_at', new Date(Date.now() - 3 * 86400000).toISOString()),
+  ]);
+  const queryError = [
+    profileResult.error,
+    detailsResult.error,
+    docsResult.error,
+    scholarshipsResult.error,
+    applicationsResult.error,
+    notificationsResult.error,
+  ].find((error) => error);
+  if (queryError) throw new AppError(500, queryError.message);
+
+  const profile = profileResult.data;
+  const details = detailsResult.data;
+  const docs = docsResult.data;
+  const scholarships = scholarshipsResult.data;
+  const apps = applicationsResult.data;
+  const existingNotifs = notificationsResult.data;
 
   const recentKeys = new Set(
     (existingNotifs ?? []).map((n) => `${n.type}:${n.related_scholarship_id ?? 'none'}`),
@@ -138,7 +160,8 @@ export async function syncStudentSmartAlerts(userId: string) {
   }
 
   if (alertsToInsert.length > 0) {
-    await supabase.from('notifications').insert(alertsToInsert);
+    const { error } = await supabase.from('notifications').insert(alertsToInsert);
+    if (error) throw new AppError(500, error.message);
   }
 }
 

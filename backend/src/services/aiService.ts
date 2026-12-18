@@ -52,21 +52,21 @@ export async function chatWithAssistant(params: {
   const sessionId = params.sessionId || crypto.randomUUID();
 
   // 1 & 2. Retrieve authorized student context (sanitized) + scholarships + applications
-  const [{ data: profile }, { data: details }, { data: docs }, { data: apps }, { data: scholarships }] =
-    await Promise.all([
-      supabase.from('profiles').select('full_name, phone').eq('id', params.userId).single(),
-      supabase
-        .from('student_details')
-        .select('state, degree, department, current_year, cgpa, percentage, annual_family_income, sports_achievements, awards')
-        .eq('user_id', params.userId)
-        .maybeSingle(),
-      supabase.from('student_documents').select('document_type, verification_status').eq('user_id', params.userId),
-      supabase
-        .from('applications')
-        .select('scholarship_id, status, scholarships(name)')
-        .eq('user_id', params.userId),
-      supabase.from('scholarships').select('*').eq('is_active', true).order('deadline', { ascending: true }),
-    ]);
+  const [profileResult, detailsResult, scholarshipsResult] = await Promise.all([
+    supabase.from('profiles').select('full_name, phone').eq('id', params.userId).single(),
+    supabase
+      .from('student_details')
+      .select('state, degree, department, current_year, cgpa, percentage, annual_family_income, sports_achievements, awards')
+      .eq('user_id', params.userId)
+      .maybeSingle(),
+    supabase.from('scholarships').select('*').eq('is_active', true).order('deadline', { ascending: true }),
+  ]);
+  const queryError = [profileResult.error, detailsResult.error, scholarshipsResult.error].find((error) => error);
+  if (queryError) throw new AppError(500, queryError.message);
+
+  const profile = profileResult.data;
+  const details = detailsResult.data;
+  const scholarships = scholarshipsResult.data;
 
   const allScholarships = (scholarships ?? []) as ScholarshipRecord[];
   const relevantScholarships = rankRelevantScholarships(params.message, allScholarships);
@@ -89,36 +89,34 @@ export async function chatWithAssistant(params: {
       eligible_states: sch.eligible_states,
       required_documents: sch.required_documents,
       application_steps: sch.application_steps,
+      official_url: sch.official_url,
       deterministic_eligibility_status: elig.status,
       deterministic_eligibility_summary: elig.summary,
     };
   });
-
-  // Sanitized student summary — strictly excludes phone, DOB, street address, and ID/bank numbers
-  const sanitizedStudentContext = {
-    profile_completion_percent: completion,
-    state: details?.state ?? 'Not provided',
-    degree: details?.degree ?? 'Not provided',
-    department: details?.department ?? 'Not provided',
-    current_year: details?.current_year ?? 'Not provided',
-    cgpa: details?.cgpa ?? 'Not provided',
-    percentage: details?.percentage ?? 'Not provided',
-    income_bracket_note:
-      details?.annual_family_income !== null && details?.annual_family_income !== undefined
-        ? `Provided (₹${Number(details.annual_family_income).toLocaleString('en-IN')})`
-        : 'Not provided',
-    uploaded_document_types: (docs ?? []).map((d) => `${d.document_type} (${d.verification_status})`),
-    applications: (apps ?? []).map((a: { status: string; scholarships?: { name?: string } | { name?: string }[] | null }) => {
-      const s = Array.isArray(a.scholarships) ? a.scholarships[0] : a.scholarships;
-      return { scholarship: s?.name ?? 'Scholarship', status: a.status };
-    }),
-  };
 
   const sources = scholarshipContexts.map((s) => ({
     scholarship_id: s.id,
     name: s.name,
     source: s.source,
     deadline: s.deadline,
+    official_url: s.official_url,
+  }));
+  const publicScholarshipContexts = scholarshipContexts.map((scholarship) => ({
+    id: scholarship.id,
+    name: scholarship.name,
+    provider: scholarship.provider,
+    source: scholarship.source,
+    category: scholarship.category,
+    award_amount: scholarship.award_amount,
+    deadline: scholarship.deadline,
+    min_cgpa: scholarship.min_cgpa,
+    max_family_income: scholarship.max_family_income,
+    eligible_courses: scholarship.eligible_courses,
+    eligible_states: scholarship.eligible_states,
+    required_documents: scholarship.required_documents,
+    application_steps: scholarship.application_steps,
+    official_url: scholarship.official_url,
   }));
 
   const languageInstruction =
@@ -130,14 +128,14 @@ export async function chatWithAssistant(params: {
     'You are ScholarAI Assistant, a grounded scholarship guidance chatbot.',
     languageInstruction,
     'STRICT RULES:',
-    '1. Answer ONLY using the retrieved scholarship database context and student context below.',
+    '1. Answer ONLY using the public scholarship database context below.',
     '2. NEVER invent scholarship names, deadlines, amounts, URLs, or eligibility rules.',
-    '3. Use the provided deterministic_eligibility_status; never override or guess eligibility.',
+    '3. Do not make a personalized eligibility decision; direct students to the in-app eligibility results.',
     '4. Always cite the relevant scholarship name(s) and whether the record is demo_sample or verified_official.',
     '5. If the requested information is not in the provided context, explicitly state that it is unavailable.',
   ].join('\n');
 
-  const userPrompt = `STUDENT CONTEXT:\n${JSON.stringify(sanitizedStudentContext, null, 2)}\n\nRETRIEVED SCHOLARSHIPS:\n${JSON.stringify(scholarshipContexts, null, 2)}\n\nSTUDENT QUESTION:\n${params.message}`;
+  const userPrompt = `RETRIEVED PUBLIC SCHOLARSHIPS:\n${JSON.stringify(publicScholarshipContexts, null, 2)}\n\nSTUDENT QUESTION:\n${params.message}`;
 
   let answerText = '';
   const ai = getGeminiClient();
@@ -170,7 +168,7 @@ export async function chatWithAssistant(params: {
         : `Your profile is ${completion}% complete. Based on our database records:\n${topMatches || 'No matching scholarships were found.'}\n(Note: Configure GEMINI_API_KEY on the backend for full conversational responses.)`;
   }
 
-  await supabase.from('chatbot_messages').insert([
+  const { error: historyError } = await supabase.from('chatbot_messages').insert([
     {
       user_id: params.userId,
       session_id: sessionId,
@@ -188,6 +186,7 @@ export async function chatWithAssistant(params: {
       sources,
     },
   ]);
+  if (historyError) throw new AppError(500, historyError.message);
 
   return {
     session_id: sessionId,
@@ -225,35 +224,14 @@ export async function generateApplicationDraft(params: {
     scholarship = data as ScholarshipRecord | null;
   }
 
-  const factSheet = {
-    full_name: profile?.full_name || 'Student',
-    degree: details.degree,
-    department: details.department,
-    institution: details.institution,
-    university: details.university,
-    current_year: details.current_year,
-    cgpa: details.cgpa,
-    percentage: details.percentage,
-    previous_academic_performance: details.previous_academic_performance,
-    parent_occupation: details.parent_occupation,
-    annual_family_income: details.annual_family_income,
-    financial_category: details.financial_category,
-    sports_achievements: details.sports_achievements,
-    extracurricular_activities: details.extracurricular_activities,
-    awards: details.awards,
-    certifications: details.certifications,
-    special_achievements: details.special_achievements,
-  };
-
   const langRule = params.language === 'ta' ? 'Write the draft in Tamil.' : 'Write the draft in English.';
   const prompt = [
     `You are helping a student draft an editable '${params.taskType.replace(/_/g, ' ')}'.`,
     langRule,
     'STRICT INTEGRITY RULES:',
-    '1. Use ONLY the verified facts in STUDENT FACTS below.',
-    '2. NEVER invent achievements, awards, marks, income figures, or personal hardships.',
-    '3. If a relevant detail is missing, leave a clear bracketed placeholder like [Add specific project detail here] for the student to fill in.',
-    `STUDENT FACTS:\n${JSON.stringify(factSheet, null, 2)}`,
+    '1. Do not assume or invent personal facts about the student.',
+    '2. Use clear bracketed placeholders for personal details, achievements, marks, income, and goals.',
+    '3. Keep the draft editable and remind the student to replace placeholders with accurate information.',
     scholarship
       ? `TARGET SCHOLARSHIP:\nName: ${scholarship.name}\nProvider: ${scholarship.provider}\nDescription: ${scholarship.description}`
       : 'TARGET SCHOLARSHIP: General scholarship application',

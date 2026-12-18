@@ -2,6 +2,14 @@ export type UserRole = 'student' | 'admin';
 export type SupportedLanguage = 'en' | 'ta';
 export type EligibilityStatus = 'eligible' | 'not_eligible' | 'incomplete';
 export type RiskLevel = 'low' | 'medium' | 'high';
+export type ApplicationStatus =
+  | 'draft'
+  | 'submitted'
+  | 'under_review'
+  | 'documents_required'
+  | 'resubmitted'
+  | 'approved'
+  | 'rejected';
 
 export interface UserProfile {
   id: string;
@@ -110,6 +118,8 @@ export interface RecommendationItem {
 
 export interface DocumentVerification {
   id?: string;
+  created_at?: string;
+  reviewed_at?: string | null;
   extracted_data: Record<string, unknown>;
   raw_text_preview?: string;
   verification_result: 'match' | 'mismatch' | 'incomplete' | 'error';
@@ -141,14 +151,47 @@ export interface ApplicationStatusHistoryItem {
   created_at: string;
 }
 
+export interface ApplicationSubmissionSnapshot {
+  id: string;
+  version: number;
+  submission_status: 'submitted' | 'resubmitted';
+  submitted_by: string;
+  created_at: string;
+  snapshot: {
+    application?: {
+      statement_of_purpose?: string | null;
+      answers?: Record<string, string>;
+    };
+    student_profile?: {
+      full_name?: string | null;
+      phone?: string | null;
+    };
+    student_details?: Partial<StudentDetails> | null;
+    scholarship?: {
+      name?: string;
+      provider?: string;
+      award_amount?: number;
+      award_currency?: string;
+      deadline?: string;
+    };
+    documents?: Array<{
+      id: string;
+      document_type: string;
+      file_name: string;
+      verification_status: string;
+    }>;
+  };
+}
+
 export interface ScholarshipApplication {
   id: string;
   user_id: string;
   scholarship_id: string;
-  status: 'draft' | 'submitted' | 'under_review' | 'documents_required' | 'approved' | 'rejected';
+  status: ApplicationStatus;
   statement_of_purpose?: string | null;
   answers?: Record<string, string>;
   admin_comments?: string | null;
+  requested_documents?: string[];
   risk_level: RiskLevel;
   submitted_at?: string | null;
   created_at: string;
@@ -157,9 +200,12 @@ export interface ScholarshipApplication {
   profiles?: { id: string; full_name: string; email: string; phone?: string | null };
   application_documents?: Array<{
     document_id: string;
-    student_documents?: StudentDocument;
+    student_documents?: StudentDocument & {
+      document_verification_results?: DocumentVerification | DocumentVerification[] | null;
+    };
   }>;
   application_status_history?: ApplicationStatusHistoryItem[];
+  application_submission_snapshots?: ApplicationSubmissionSnapshot[];
 }
 
 export interface NotificationItem {
@@ -179,6 +225,12 @@ export interface ChatMessageItem {
   role: 'user' | 'assistant';
   language: SupportedLanguage;
   content: string;
-  sources?: Array<{ scholarship_id: string; name: string; source: string; deadline: string }>;
+  sources?: Array<{
+    scholarship_id: string;
+    name: string;
+    source: string;
+    deadline: string;
+    official_url?: string | null;
+  }>;
   created_at?: string;
 }

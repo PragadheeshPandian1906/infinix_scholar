@@ -29,6 +29,7 @@ router.get('/overview', async (_req, res) => {
     submitted: 0,
     under_review: 0,
     documents_required: 0,
+    resubmitted: 0,
     approved: 0,
     rejected: 0,
   };
@@ -53,7 +54,8 @@ router.get('/overview', async (_req, res) => {
   const pendingApplications =
     (statusDistribution.submitted || 0) +
     (statusDistribution.under_review || 0) +
-    (statusDistribution.documents_required || 0);
+    (statusDistribution.documents_required || 0) +
+    (statusDistribution.resubmitted || 0);
 
   res.json({
     success: true,
@@ -231,7 +233,7 @@ router.get('/applications/:id', async (req, res) => {
   const { data: app, error } = await supabase
     .from('applications')
     .select(
-      '*, profiles!applications_user_id_fkey(id, full_name, email, phone), scholarships(*), application_documents(document_id, student_documents(*, document_verification_results(*))), application_status_history(*)',
+      '*, profiles!applications_user_id_fkey(id, full_name, email, phone), scholarships(*), application_documents(document_id, student_documents(*, document_verification_results(*))), application_status_history(*), application_submission_snapshots(*)',
     )
     .eq('id', id)
     .single();
@@ -254,6 +256,7 @@ router.patch('/applications/:id/review', async (req, res) => {
     applicationId: String(req.params.id),
     status: parsed.status,
     adminComments: parsed.admin_comments,
+    requestedDocuments: parsed.requested_documents,
   });
   res.json({ success: true, data: updated });
 });

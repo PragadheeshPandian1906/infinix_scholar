@@ -113,12 +113,17 @@ def _image_to_text(image: Image.Image, document_type: str) -> str:
 def _parse_fields(text: str, document_type: str) -> dict:
     extracted: dict[str, Optional[str | float]] = {
         "student_name": None,
+        "parent_name": None,
         "certificate_type": document_type,
         "institution": None,
         "date": None,
+        "certificate_date": None,
+        "validity_date": None,
+        "academic_year": None,
         "marks_or_percentage": None,
         "cgpa": None,
         "income_amount": None,
+        "annual_family_income": None,
     }
 
     if not text:
@@ -131,6 +136,15 @@ def _parse_fields(text: str, document_type: str) -> dict:
     )
     if name_match:
         extracted["student_name"] = name_match.group(1).strip().splitlines()[0].strip()
+
+    if document_type == "income_certificate":
+        parent_match = re.search(
+            r"(?:father|mother|guardian|parent)(?:['’]s)?\s*name\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{2,50}?)(?=[\r\n]|$)",
+            text,
+            re.IGNORECASE,
+        )
+        if parent_match:
+            extracted["parent_name"] = parent_match.group(1).strip()
 
     inst_match = re.search(
         r"(?:institution|college|university|school)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\s,\.&\-]{3,70})",
@@ -147,6 +161,24 @@ def _parse_fields(text: str, document_type: str) -> dict:
     )
     if date_match:
         extracted["date"] = date_match.group(1)
+        extracted["certificate_date"] = date_match.group(1)
+
+    validity_match = re.search(
+        r"(?:valid(?:ity)?\s*(?:up\s*to|until|through|till|date)?|validity\s*period)\s*[:\-]?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[-\s][A-Za-z]{3,9}[-\s]\d{2,4})",
+        text,
+        re.IGNORECASE,
+    )
+    if validity_match:
+        extracted["validity_date"] = validity_match.group(1)
+
+    if document_type == "marksheet":
+        academic_year_match = re.search(
+            r"(?:academic\s*(?:year|session)|session|year)\s*[:\-]?\s*(20\d{2}\s*[-/]\s*(?:20)?\d{2})",
+            text,
+            re.IGNORECASE,
+        )
+        if academic_year_match:
+            extracted["academic_year"] = re.sub(r"\s+", "", academic_year_match.group(1))
 
     cgpa_match = re.search(
         r"(?:cgpa[t]?|gpa)\s*[:\-]?\s*(\d{1,3}\s*(?:[.,]\s*\d{1,2})?)",
@@ -176,7 +208,9 @@ def _parse_fields(text: str, document_type: str) -> dict:
     if income_match:
         raw_num = income_match.group(1).replace(",", "")
         try:
-            extracted["income_amount"] = float(raw_num)
+            amount = float(raw_num)
+            extracted["income_amount"] = amount
+            extracted["annual_family_income"] = amount
         except ValueError:
             pass
 
@@ -205,17 +239,45 @@ def _parse_bounded_number(raw_value: str, maximum: float) -> Optional[float]:
     return None
 
 
-def _check_expiry(date_str: Optional[str], document_type: str) -> bool:
-    if not date_str or document_type != "income_certificate":
-        return False
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%y", "%d/%m/%y"):
+def _parse_document_date(date_str: Optional[str]) -> Optional[datetime]:
+    if not date_str:
+        return None
+    for fmt in (
+        "%Y-%m-%d",
+        "%d-%m-%Y",
+        "%d/%m/%Y",
+        "%Y/%m/%d",
+        "%d-%m-%y",
+        "%d/%m/%y",
+        "%d-%b-%Y",
+        "%d %b %Y",
+        "%d-%B-%Y",
+        "%d %B %Y",
+    ):
         try:
-            parsed = datetime.strptime(date_str, fmt).date()
-            age_days = (datetime.today().date() - parsed).days
-            return age_days > 365
+            return datetime.strptime(date_str.strip(), fmt)
         except ValueError:
             continue
-    return False
+    return None
+
+
+def _check_expiry(
+    date_str: Optional[str],
+    document_type: str,
+    validity_date: Optional[str] = None,
+) -> bool:
+    if document_type != "income_certificate":
+        return False
+
+    parsed_validity = _parse_document_date(validity_date)
+    if parsed_validity:
+        return parsed_validity.date() < datetime.today().date()
+
+    parsed_issue_date = _parse_document_date(date_str)
+    if parsed_issue_date is None:
+        return False
+    age_days = (datetime.today().date() - parsed_issue_date.date()).days
+    return age_days > 365
 
 
 def analyze_document(
@@ -283,13 +345,25 @@ def analyze_document(
     is_expired = _check_expiry(
         str(extracted["date"]) if extracted.get("date") else None,
         document_type,
+        str(extracted["validity_date"]) if extracted.get("validity_date") else None,
     )
     if is_expired:
         inconsistencies.append("Document date appears older than 12 months (possible expiry for income certificate).")
 
     # Confidence heuristic based on keyword matches & extracted fields
     populated_fields = sum(
-        1 for k in ("student_name", "institution", "date", "marks_or_percentage", "cgpa", "income_amount")
+        1
+        for k in (
+            "student_name",
+            "parent_name",
+            "institution",
+            "date",
+            "validity_date",
+            "academic_year",
+            "marks_or_percentage",
+            "cgpa",
+            "income_amount",
+        )
         if extracted.get(k) is not None
     )
     kw_ratio = min(1.0, keyword_hits / max(2, len(keywords) * 0.4))

@@ -23,6 +23,8 @@ export default function ApplyScholarshipScreen() {
   const [sop, setSop] = useState('');
   const [careerGoal, setCareerGoal] = useState('');
   const [applicationId, setApplicationId] = useState<string | null>(null);
+  const [applicationStatus, setApplicationStatus] = useState<string | null>(null);
+  const [requestedDocuments, setRequestedDocuments] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,11 +46,15 @@ export default function ApplyScholarshipScreen() {
       const existing = apps.find((a) => a.scholarship_id === scholarshipId);
       if (existing) {
         setApplicationId(existing.id);
+        setApplicationStatus(existing.status);
+        setRequestedDocuments(existing.requested_documents || []);
         setSop(existing.statement_of_purpose || '');
         setCareerGoal(existing.answers?.career_goal || '');
-        setSelectedDocIds(
-          (existing.application_documents || []).map((ad) => ad.document_id),
-        );
+        const previouslyAttached = (existing.application_documents || []).map((ad) => ad.document_id);
+        const requestedDocIds = docList
+          .filter((doc) => (existing.requested_documents || []).includes(doc.document_type))
+          .map((doc) => doc.id);
+        setSelectedDocIds([...new Set([...previouslyAttached, ...requestedDocIds])]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load application form');
@@ -123,9 +129,20 @@ export default function ApplyScholarshipScreen() {
           <Card>
             <Text style={Typography.h3}>{sch.name}</Text>
             <Text style={Typography.caption}>
-              Suggested documents (optional for now): {(sch.required_documents || []).map((d) => d.replace(/_/g, ' ')).join(', ') || 'None specified'}
+              Scholarship document list (optional at initial submission): {(sch.required_documents || []).map((d) => d.replace(/_/g, ' ')).join(', ') || 'None specified'}
             </Text>
-            <Text style={Typography.caption}>You can submit your application without attaching documents. An administrator may request them during review.</Text>
+            {applicationStatus !== 'documents_required' && (
+              <Text style={Typography.caption}>You can submit your application without attaching documents. An administrator may request them during review.</Text>
+            )}
+            {applicationStatus === 'documents_required' && (
+              <View style={{ backgroundColor: Colors.warningLight, padding: 12, borderRadius: 8, gap: 4 }}>
+                <Text style={{ color: Colors.warning, fontWeight: '700' }}>Documents requested for resubmission</Text>
+                <Text style={{ color: Colors.text }}>
+                  {requestedDocuments.map((document) => document.replace(/_/g, ' ')).join(', ')}
+                </Text>
+                <Text style={Typography.caption}>Attach each requested document below before resubmitting. Other scholarship documents remain optional.</Text>
+              </View>
+            )}
           </Card>
 
           <Card>
@@ -182,7 +199,11 @@ export default function ApplyScholarshipScreen() {
 
           <View style={{ gap: Spacing.sm }}>
             <Button title="Save Draft" variant="outline" onPress={handleSaveDraft} loading={busy} />
-            <Button title="Review & Submit Application" onPress={handleSubmit} loading={busy} />
+            <Button
+              title={applicationStatus === 'documents_required' ? 'Review & Resubmit Application' : 'Review & Submit Application'}
+              onPress={handleSubmit}
+              loading={busy}
+            />
           </View>
         </>
       )}

@@ -14,6 +14,28 @@ function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
 }
 
+async function assertDocumentIsEditableInApplications(documentId: string) {
+  const supabase = getSupabaseAdmin();
+  const { data: links, error: linksError } = await supabase
+    .from('application_documents')
+    .select('application_id')
+    .eq('document_id', documentId);
+  if (linksError) throw new AppError(500, linksError.message);
+
+  const applicationIds = (links ?? []).map((link) => link.application_id);
+  if (applicationIds.length === 0) return;
+
+  const { data: applications, error: applicationsError } = await supabase
+    .from('applications')
+    .select('status')
+    .in('id', applicationIds);
+  if (applicationsError) throw new AppError(500, applicationsError.message);
+
+  if ((applications ?? []).some((application) => !['draft', 'documents_required'].includes(application.status))) {
+    throw new AppError(409, 'This document is attached to a submitted application and cannot be changed');
+  }
+}
+
 async function runOcrAnalysis(
   fileBuffer: Buffer,
   fileName: string,
@@ -91,6 +113,7 @@ export async function uploadOrReplaceDocument(params: {
       .single();
 
     if (!existing) throw new AppError(404, 'Document to replace not found');
+    await assertDocumentIsEditableInApplications(existing.id);
     await supabase.storage.from(DOCUMENTS_BUCKET).remove([existing.storage_path]);
   }
 
@@ -263,6 +286,7 @@ export async function deleteStudentDocument(documentId: string, userId: string) 
   if (error || !doc) throw new AppError(404, 'Document not found');
   if (doc.user_id !== userId) throw new AppError(403, 'Cannot delete another student document');
 
+  await assertDocumentIsEditableInApplications(documentId);
   await supabase.storage.from(DOCUMENTS_BUCKET).remove([doc.storage_path]);
   const { error: delErr } = await supabase.from('student_documents').delete().eq('id', documentId);
   if (delErr) throw new AppError(400, delErr.message);

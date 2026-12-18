@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import { router } from 'expo-router';
 import {
   Button,
   Card,
@@ -34,12 +35,24 @@ export default function NotificationsScreen() {
     loadNotifications();
   }, [loadNotifications]);
 
-  const markRead = async (id: string) => {
+  const markRead = async (id: string): Promise<boolean> => {
     try {
       await apiRequest(`/api/notifications/${id}/read`, { method: 'PATCH' });
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update notification');
+      return false;
+    }
+  };
+
+  const openNotification = async (item: NotificationItem) => {
+    if (!item.is_read && !(await markRead(item.id))) return;
+
+    if (item.related_application_id) {
+      router.push(`/(student)/application/${item.related_application_id}`);
+    } else if (item.related_scholarship_id) {
+      router.push(`/(student)/scholarship/${item.related_scholarship_id}`);
     }
   };
 
@@ -63,6 +76,9 @@ export default function NotificationsScreen() {
             </View>
             <Text style={Typography.body}>{n.message}</Text>
             <Text style={Typography.caption}>{new Date(n.created_at).toLocaleString()}</Text>
+            {(n.related_application_id || n.related_scholarship_id) && (
+              <Button title="Open Related Item" variant="outline" onPress={() => openNotification(n)} />
+            )}
             {!n.is_read && (
               <Button title="Mark as Read" variant="outline" onPress={() => markRead(n.id)} />
             )}

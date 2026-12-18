@@ -12,6 +12,11 @@ from app.schemas.recommendation import (
     ScholarshipInput,
     StudentProfileInput,
 )
+from app.services.trainable_ranker import (
+    build_feature_vector,
+    load_trained_model,
+    predict_relevance,
+)
 
 # Transparent weight allocation (sums to 100 points before eligibility adjustment)
 WEIGHTS = {
@@ -170,6 +175,7 @@ def _score_deadline(sch: ScholarshipInput) -> tuple[float, list[str]]:
 
 def rank_scholarships(payload: RecommendationRequest) -> RecommendationResponse:
     items: list[RecommendationItem] = []
+    model_bundle = load_trained_model()
 
     for sch in payload.scholarships:
         elig_status = payload.eligibility_statuses.get(sch.id, "incomplete")
@@ -194,7 +200,16 @@ def rank_scholarships(payload: RecommendationRequest) -> RecommendationResponse:
         if elig_status == "not_eligible":
             raw_score = min(raw_score * 0.55, 49.0)
 
-        final_score = round(max(0.0, min(100.0, raw_score)), 1)
+        ml_relevance = None
+        if model_bundle is not None and elig_status == "eligible":
+            ml_relevance = predict_relevance(
+                model_bundle,
+                build_feature_vector(payload.student, sch),
+            )
+        final_score = round(
+            ml_relevance * 100 if ml_relevance is not None else max(0.0, min(100.0, raw_score)),
+            1,
+        )
 
         reasons: list[str] = []
         for group in (acad_r, fin_r, course_r, loc_r, ach_r, dl_r):
@@ -207,6 +222,18 @@ def rank_scholarships(payload: RecommendationRequest) -> RecommendationResponse:
         elif elig_status == "incomplete" and not reasons:
             reasons.append("Potentially relevant; complete missing profile fields to verify eligibility")
 
+        score_breakdown = {
+            "academic": round(acad_pts, 1),
+            "financial": round(fin_pts, 1),
+            "course_department": round(course_pts, 1),
+            "location": round(loc_pts, 1),
+            "achievements_sports": round(ach_pts, 1),
+            "deadline_urgency": round(dl_pts, 1),
+            "eligibility_bonus": round(elig_bonus, 1),
+        }
+        if ml_relevance is not None:
+            score_breakdown["synthetic_ml_relevance"] = round(ml_relevance * 100, 1)
+
         items.append(
             RecommendationItem(
                 scholarship_id=sch.id,
@@ -216,15 +243,7 @@ def rank_scholarships(payload: RecommendationRequest) -> RecommendationResponse:
                 reasons=reasons[:5],
                 missing_requirements=missing,
                 deadline=sch.deadline,
-                score_breakdown={
-                    "academic": round(acad_pts, 1),
-                    "financial": round(fin_pts, 1),
-                    "course_department": round(course_pts, 1),
-                    "location": round(loc_pts, 1),
-                    "achievements_sports": round(ach_pts, 1),
-                    "deadline_urgency": round(dl_pts, 1),
-                    "eligibility_bonus": round(elig_bonus, 1),
-                },
+                score_breakdown=score_breakdown,
             )
         )
 
@@ -233,10 +252,17 @@ def rank_scholarships(payload: RecommendationRequest) -> RecommendationResponse:
     items.sort(key=lambda x: (tier_order.get(x.eligibility_status, 3), -x.match_score))
 
     return RecommendationResponse(
-        algorithm="weighted_content_based_tfidf_v1",
+        algorithm=(
+            "synthetic_random_forest_eligible_ranker_v1"
+            if model_bundle is not None
+            else "weighted_content_based_tfidf_v1"
+        ),
         model_note=(
-            "Explainable weighted content-based recommender combining deterministic criterion scoring "
-            "with TF-IDF cosine similarity. No synthetic-data supervised ML accuracy claims are made."
+            "A Random Forest ranks only scholarships that passed deterministic eligibility checks. "
+            "It was trained and evaluated on synthetic relevance labels only; it does not predict awards. "
+            "Ineligible and incomplete scholarships keep the transparent weighted fallback ranking."
+            if model_bundle is not None
+            else "Explainable weighted content-based ranking is active; a trained model is unavailable."
         ),
         recommendations=items,
     )

@@ -74,6 +74,12 @@ export default function ApplicationsScreen() {
               </View>
             )}
 
+            <Button
+              title="View Application Progress"
+              variant="outline"
+              onPress={() => router.push(`/(student)/application/${app.id}`)}
+            />
+
             {app.application_status_history && app.application_status_history.length > 0 && (
               <View style={styles.historyBox}>
                 <Text style={[Typography.caption, { fontWeight: '700' }]}>Status History:</Text>

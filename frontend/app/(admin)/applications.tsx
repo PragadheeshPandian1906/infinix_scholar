@@ -13,7 +13,16 @@ import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
 import { apiRequest } from '../../services/api';
 import { ScholarshipApplication } from '../../types';
 
-const STATUS_FILTERS = ['all', 'submitted', 'under_review', 'documents_required', 'approved', 'rejected', 'draft'];
+const STATUS_FILTERS = [
+  'all',
+  'submitted',
+  'under_review',
+  'documents_required',
+  'resubmitted',
+  'approved',
+  'rejected',
+  'draft',
+];
 
 export default function AdminApplicationsScreen() {
   const [apps, setApps] = useState<ScholarshipApplication[]>([]);

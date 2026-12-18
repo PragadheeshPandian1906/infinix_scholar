@@ -35,10 +35,10 @@ export default function RecommendationsScreen() {
   }, []);
 
   return (
-    <ScreenContainer title="Recommended for You" subtitle="Explainable AI match ranking" showBack>
+    <ScreenContainer title="Recommended for You" subtitle="Eligibility-first, explainable matches" showBack>
       <ErrorBanner message={error} />
       {loading ? (
-        <LoadingState message="Computing weighted match scores..." />
+        <LoadingState message="Checking eligibility and ranking matches..." />
       ) : (
         <>
           {meta && (

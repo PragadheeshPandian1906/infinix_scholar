@@ -1,0 +1,11 @@
+{
+  "precision_at_5": 0.9292349726775957,
+  "recall_at_5": 0.96448087431694,
+  "ndcg_at_5": 0.9989354277181688,
+  "synthetic_pair_count": 4320,
+  "eligible_pair_count": 762,
+  "train_group_count": 240,
+  "test_group_count": 61,
+  "relevance_threshold_for_precision_recall": 0.65,
+  "note": "Evaluation measures synthetic relevance labels only, not scholarship award outcomes."
+}

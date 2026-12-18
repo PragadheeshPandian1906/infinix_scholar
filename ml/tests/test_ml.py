@@ -4,7 +4,9 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
 from app.main import app
-from app.services.ocr_service import _parse_fields
+from app.services.ocr_service import _check_expiry, _parse_fields
+from app.schemas.recommendation import RecommendationRequest
+from app.services import recommender
 
 client = TestClient(app)
 
@@ -77,6 +79,48 @@ def test_recommendation_ranking_prefers_eligible_match():
     assert recs[0]["match_score"] > recs[1]["match_score"]
 
 
+def test_trainable_ranker_only_scores_deterministically_eligible_scholarships(monkeypatch):
+    payload = RecommendationRequest(
+        student={"degree": "BSc"},
+        scholarships=[
+            {
+                "id": "eligible",
+                "name": "Eligible Scholarship",
+                "provider": "Provider",
+                "category": "Merit",
+                "deadline": (date.today() + timedelta(days=30)).isoformat(),
+            },
+            {
+                "id": "ineligible",
+                "name": "Ineligible Scholarship",
+                "provider": "Provider",
+                "category": "Merit",
+                "deadline": (date.today() + timedelta(days=30)).isoformat(),
+            },
+        ],
+        eligibility_statuses={"eligible": "eligible", "ineligible": "not_eligible"},
+    )
+    scored: list[list[float]] = []
+    monkeypatch.setattr(recommender, "load_trained_model", lambda: {"model": object()})
+    monkeypatch.setattr(
+        recommender,
+        "build_feature_vector",
+        lambda _student, scholarship: [float(scholarship.id == "eligible")],
+    )
+    monkeypatch.setattr(
+        recommender,
+        "predict_relevance",
+        lambda _model, features: scored.append(features) or 0.8,
+    )
+
+    response = recommender.rank_scholarships(payload)
+
+    assert response.algorithm == "synthetic_random_forest_eligible_ranker_v1"
+    assert scored == [[1.0]]
+    assert "synthetic_ml_relevance" in response.recommendations[0].score_breakdown
+    assert "synthetic_ml_relevance" not in response.recommendations[1].score_breakdown
+
+
 def test_ocr_verify_detects_income_text_from_generated_image():
     img = Image.new("RGB", (900, 300), color="white")
     draw = ImageDraw.Draw(img)
@@ -134,10 +178,31 @@ def test_ocr_verify_reads_scanned_pdf_pages():
 def test_marksheet_parser_handles_candidate_label_and_ocr_missing_decimal():
     fields = _parse_fields(
         "NAME OF THE CANDIDATE: Example Student REGISTER NUMBER: 12345\n"
+        "ACADEMIC YEAR: 2025-2026\n"
         "CGPA: 986\nDate: 29-Jan-2026",
         "marksheet",
     )
 
     assert fields["student_name"] == "Example Student"
+    assert fields["academic_year"] == "2025-2026"
     assert fields["cgpa"] == 9.86
     assert fields["date"] == "29-Jan-2026"
+
+
+def test_income_parser_extracts_parent_income_and_validity_date():
+    fields = _parse_fields(
+        "INCOME CERTIFICATE\nFather's Name: Example Parent\n"
+        "Annual Family Income: Rs 180000\nDate: 2025-01-01\nValid Until: 2027-01-01",
+        "income_certificate",
+    )
+
+    assert fields["parent_name"] == "Example Parent"
+    assert fields["annual_family_income"] == 180000
+    assert fields["certificate_date"] == "2025-01-01"
+    assert fields["validity_date"] == "2027-01-01"
+    assert not _check_expiry(
+        str(fields["certificate_date"]),
+        "income_certificate",
+        str(fields["validity_date"]),
+    )
+    assert _check_expiry("2025-01-01", "income_certificate", "2026-01-01")
