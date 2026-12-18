@@ -1,0 +1,9 @@
+import { createApp } from './app.js';
+import { getEnv } from './config/env.js';
+
+const env = getEnv();
+const app = createApp();
+
+app.listen(env.PORT, '0.0.0.0', () => {
+  console.log(`ScholarAI Backend listening on http://0.0.0.0:${env.PORT}`);
+});

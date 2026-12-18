@@ -1,0 +1,10 @@
+-- Admin Account Provisioning Guide (DO NOT commit real passwords)
+-- 1. Create the admin user in Supabase Dashboard -> Authentication -> Users (Add User).
+-- 2. Copy that user's UUID and promote them in SQL Editor:
+--
+-- UPDATE public.profiles
+-- SET role = 'admin', full_name = 'ScholarAI Administrator'
+-- WHERE id = 'REPLACE-WITH-ADMIN-USER-UUID';
+--
+-- Note: Public registration via /api/auth/register or handle_new_user() trigger
+-- always enforces role = 'student' and cannot self-assign admin privileges.
