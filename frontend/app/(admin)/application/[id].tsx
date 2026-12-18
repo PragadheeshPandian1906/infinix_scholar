@@ -12,6 +12,7 @@ import {
   StatusBadge,
 } from '../../../components/ui';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
+import { getDocumentTypeLabel, REQUIRED_DOCUMENT_TYPES } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
 import { DocumentVerification, ScholarshipApplication, StudentDetails } from '../../../types';
 
@@ -43,17 +44,6 @@ function getOcrComparisonStatus(
     ? 'passed'
     : 'failed';
 }
-
-const DOCUMENT_TYPES = [
-  'income_certificate',
-  'marksheet',
-  'identity_proof',
-  'bank_passbook',
-  'bonafide_certificate',
-  'sports_certificate',
-  'achievement_certificate',
-  'other',
-];
 
 export default function AdminApplicationReviewDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -216,7 +206,7 @@ export default function AdminApplicationReviewDetailScreen() {
                   <View key={doc.id} style={styles.docBox}>
                     <View style={styles.rowBetween}>
                       <Text style={{ fontWeight: '700', flex: 1 }}>
-                        {doc.document_type.replace(/_/g, ' ')} ({doc.file_name})
+                        {getDocumentTypeLabel(doc.document_type)} ({doc.file_name})
                       </Text>
                       <StatusBadge status={doc.verification_status} />
                     </View>
@@ -277,8 +267,13 @@ export default function AdminApplicationReviewDetailScreen() {
                       </>
                     )}
                     <View style={styles.docActions}>
-                      <Button title="Open File" variant="outline" style={{ flex: 1 }} onPress={() => previewDoc(doc.id)} />
-                      <Button title="Mark Verified" variant="secondary" style={{ flex: 1 }} onPress={() => verifyDoc(doc.id, 'verified')} />
+                      <Button
+                        title={doc.mime_type === 'application/pdf' ? 'View Submitted PDF' : 'Open Document'}
+                        variant="outline"
+                        style={{ flex: 1 }}
+                        onPress={() => previewDoc(doc.id)}
+                      />
+                      <Button title="Approve Document" variant="secondary" style={{ flex: 1 }} onPress={() => verifyDoc(doc.id, 'verified')} />
                       <Button title="Flag" variant="danger" style={{ flex: 1 }} onPress={() => verifyDoc(doc.id, 'flagged')} />
                     </View>
                   </View>
@@ -302,7 +297,7 @@ export default function AdminApplicationReviewDetailScreen() {
             {['submitted', 'under_review'].includes(app.status) && (
               <View style={styles.requestedDocuments}>
                 <Text style={Typography.caption}>Select documents needed before the student resubmits:</Text>
-                {DOCUMENT_TYPES.map((documentType) => {
+                {REQUIRED_DOCUMENT_TYPES.map((documentType) => {
                   const selected = requestedDocuments.includes(documentType);
                   return (
                     <Pressable
@@ -321,7 +316,7 @@ export default function AdminApplicationReviewDetailScreen() {
                         size={20}
                         color={selected ? Colors.primary : Colors.textMuted}
                       />
-                      <Text style={Typography.body}>{documentType.replace(/_/g, ' ')}</Text>
+                      <Text style={Typography.body}>{getDocumentTypeLabel(documentType)}</Text>
                     </Pressable>
                   );
                 })}

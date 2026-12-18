@@ -12,6 +12,7 @@ import {
   StatusBadge,
 } from '../../../components/ui';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
+import { getDocumentTypeLabel } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
 import { Scholarship, ScholarshipApplication, StudentDocument } from '../../../types';
 
@@ -166,7 +167,7 @@ export default function ApplyScholarshipScreen() {
                     />
                     <View style={{ flex: 1 }}>
                       <Text style={Typography.body}>{doc.file_name}</Text>
-                      <Text style={Typography.caption}>{doc.document_type.replace(/_/g, ' ')}</Text>
+                      <Text style={Typography.caption}>{getDocumentTypeLabel(doc.document_type)}</Text>
                     </View>
                     <StatusBadge status={doc.verification_status} />
                   </Pressable>

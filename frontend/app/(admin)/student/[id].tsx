@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Card, ErrorBanner, LoadingState, ScreenContainer, StatusBadge } from '../../../components/ui';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
+import { getDocumentTypeLabel } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
 import { ScholarshipApplication, StudentDetails, StudentDocument, UserProfile } from '../../../types';
 
@@ -53,7 +54,7 @@ export default function AdminStudentDetailsScreen() {
             {data.documents.map((doc) => (
               <View key={doc.id} style={stylesRow}>
                 <Text style={Typography.body}>
-                  {doc.document_type.replace(/_/g, ' ')} — {doc.file_name}
+                  {getDocumentTypeLabel(doc.document_type)} — {doc.file_name}
                 </Text>
                 <StatusBadge status={doc.verification_status} />
               </View>

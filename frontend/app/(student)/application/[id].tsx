@@ -11,6 +11,7 @@ import {
   StatusBadge,
 } from '../../../components/ui';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
+import { getDocumentTypeLabel } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
 import {
   ApplicationStatusHistoryItem,
@@ -284,7 +285,7 @@ export default function StudentApplicationDetailScreen() {
                   <View key={document.id} style={styles.documentRow}>
                     <View style={styles.flex}>
                       <Text style={Typography.body}>{document.file_name}</Text>
-                      <Text style={Typography.caption}>{document.document_type.replace(/_/g, ' ')}</Text>
+                      <Text style={Typography.caption}>{getDocumentTypeLabel(document.document_type)}</Text>
                       {verification && (
                         <Text style={Typography.caption}>
                           OCR: {verification.verification_result} · {Math.round(Number(verification.confidence_score) * 100)}% confidence

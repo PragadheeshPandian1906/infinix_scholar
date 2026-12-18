@@ -2,7 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { getAllowedOrigins, getEnv } from './config/env.js';
-import { errorHandler } from './middleware/errorHandler.js';
+import { AppError, errorHandler } from './middleware/errorHandler.js';
 import adminRoutes from './routes/admin.js';
 import applicationRoutes from './routes/applications.js';
 import authRoutes from './routes/auth.js';
@@ -27,7 +27,7 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        callback(null, true); // In local Expo LAN testing origins vary by LAN IP
+        callback(new AppError(403, 'Origin not allowed by CORS'));
       },
       credentials: true,
     }),

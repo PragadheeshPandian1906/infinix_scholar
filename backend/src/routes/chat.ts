@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { getSupabaseAdmin } from '../config/supabase.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { chatWithAssistant, generateApplicationDraft } from '../services/aiService.js';
 import { chatRequestSchema, writingAssistantSchema } from '../validators/schemas.js';
@@ -15,7 +15,7 @@ const aiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-router.use(requireAuth);
+router.use(requireAuth, requireRole('student'));
 
 router.get('/history', async (req, res) => {
   const supabase = getSupabaseAdmin();

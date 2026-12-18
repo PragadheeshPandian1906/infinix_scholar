@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { getSupabaseAdmin } from '../config/supabase.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { getScholarshipRecommendations } from '../services/recommendationService.js';
 import { ScholarshipRecord } from '../types/domain.js';
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole('student'));
 
 router.get('/', async (req, res) => {
   const supabase = getSupabaseAdmin();

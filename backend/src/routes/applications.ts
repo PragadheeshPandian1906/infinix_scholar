@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   getStudentApplication,
   listStudentApplications,
@@ -9,7 +9,7 @@ import {
 import { applicationDraftSchema } from '../validators/schemas.js';
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole('student'));
 
 router.get('/', async (req, res) => {
   const apps = await listStudentApplications(req.user!.id);

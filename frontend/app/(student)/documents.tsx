@@ -12,23 +12,13 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
+import { getDocumentTypeLabel, REQUIRED_DOCUMENT_TYPES } from '../../constants/documentTypes';
 import { apiRequest, apiUploadFile } from '../../services/api';
 import { StudentDocument } from '../../types';
 
-const DOC_TYPES = [
-  'income_certificate',
-  'marksheet',
-  'identity_proof',
-  'bank_passbook',
-  'bonafide_certificate',
-  'sports_certificate',
-  'achievement_certificate',
-  'other',
-];
-
 export default function DocumentsScreen() {
   const [docs, setDocs] = useState<StudentDocument[]>([]);
-  const [selectedType, setSelectedType] = useState('income_certificate');
+  const [selectedType, setSelectedType] = useState<(typeof REQUIRED_DOCUMENT_TYPES)[number]>('income_certificate');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,16 +105,18 @@ export default function DocumentsScreen() {
 
       <Card>
         <Text style={Typography.h3}>Upload New Document</Text>
-        <Text style={Typography.caption}>Select category before uploading (PDF, PNG, JPEG, WEBP up to 10MB):</Text>
+        <Text style={Typography.caption}>
+          Supported documents: Aadhaar, marksheet, and family income certificate. Upload PDF, PNG, JPEG, or WEBP up to 10 MB.
+        </Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {DOC_TYPES.map((dt) => (
+          {REQUIRED_DOCUMENT_TYPES.map((dt) => (
             <Pressable
               key={dt}
               onPress={() => setSelectedType(dt)}
               style={[styles.chip, selectedType === dt && styles.chipActive]}
             >
               <Text style={[styles.chipText, selectedType === dt && styles.chipTextActive]}>
-                {dt.replace(/_/g, ' ')}
+                {getDocumentTypeLabel(dt)}
               </Text>
             </Pressable>
           ))}
@@ -147,7 +139,7 @@ export default function DocumentsScreen() {
         <EmptyState
           icon="cloud-upload-outline"
           title="No documents uploaded yet"
-          message="Upload your marksheet, income certificate, and ID proof to verify readiness."
+          message="Upload Aadhaar, your marksheet, or a family income certificate when available."
         />
       ) : (
         docs.map((doc) => (
@@ -156,7 +148,7 @@ export default function DocumentsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={Typography.h3}>{doc.file_name}</Text>
                 <Text style={Typography.caption}>
-                  {doc.document_type.replace(/_/g, ' ')} · {Math.round(doc.file_size / 1024)} KB
+                  {getDocumentTypeLabel(doc.document_type)} · {Math.round(doc.file_size / 1024)} KB
                 </Text>
               </View>
               <StatusBadge status={doc.verification_status} />

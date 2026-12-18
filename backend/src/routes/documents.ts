@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
   deleteStudentDocument,
@@ -18,14 +18,14 @@ const upload = multer({
 
 router.use(requireAuth);
 
-router.get('/', async (req, res) => {
+router.get('/', requireRole('student'), async (req, res) => {
   const docs = await listStudentDocuments(req.user!.id);
   res.json({ success: true, data: docs });
 });
 
-router.post('/upload', upload.single('file'), async (req, res) => {
+router.post('/upload', requireRole('student'), upload.single('file'), async (req, res) => {
   if (!req.file) throw new AppError(400, 'No file uploaded');
-  const documentType = documentTypeEnum.parse(req.body.document_type || 'other');
+  const documentType = documentTypeEnum.parse(req.body.document_type);
   const result = await uploadOrReplaceDocument({
     userId: req.user!.id,
     documentType,
@@ -34,9 +34,9 @@ router.post('/upload', upload.single('file'), async (req, res) => {
   res.status(201).json({ success: true, data: result });
 });
 
-router.put('/:id/replace', upload.single('file'), async (req, res) => {
+router.put('/:id/replace', requireRole('student'), upload.single('file'), async (req, res) => {
   if (!req.file) throw new AppError(400, 'No file uploaded');
-  const documentType = documentTypeEnum.parse(req.body.document_type || 'other');
+  const documentType = documentTypeEnum.parse(req.body.document_type);
   const result = await uploadOrReplaceDocument({
     userId: req.user!.id,
     documentType,
@@ -55,7 +55,7 @@ router.get('/:id/signed-url', async (req, res) => {
   res.json({ success: true, data: result });
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireRole('student'), async (req, res) => {
   const result = await deleteStudentDocument(String(req.params.id), req.user!.id);
   res.json({ success: true, data: result });
 });

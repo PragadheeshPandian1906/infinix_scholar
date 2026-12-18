@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { getStudentProfile, upsertStudentProfile } from '../services/profileService.js';
 import { profileUpdateSchema } from '../validators/schemas.js';
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireRole('student'));
 
 router.get('/', async (req, res) => {
   const data = await getStudentProfile(req.user!.id);

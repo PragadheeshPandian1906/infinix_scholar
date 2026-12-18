@@ -9,6 +9,7 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import { Colors, Spacing, Typography } from '../../constants/theme';
+import { getDocumentTypeLabel } from '../../constants/documentTypes';
 import { apiRequest } from '../../services/api';
 import { DocumentVerification, StudentDocument } from '../../types';
 
@@ -53,7 +54,7 @@ export default function DocumentVerificationScreen() {
                 <Text style={[Typography.h3, { flex: 1 }]}>{doc.file_name}</Text>
                 <StatusBadge status={doc.verification_status} />
               </View>
-              <Text style={Typography.caption}>Category: {doc.document_type.replace(/_/g, ' ')}</Text>
+              <Text style={Typography.caption}>Category: {getDocumentTypeLabel(doc.document_type)}</Text>
 
               {ver ? (
                 <>

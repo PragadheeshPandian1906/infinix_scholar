@@ -146,6 +146,39 @@ export default function StudentDashboardScreen() {
                 <Text style={styles.link}>Track</Text>
               </Pressable>
             </View>
+            {applications.length > 0 && (
+              <View style={styles.statusChart}>
+                {[
+                  { status: 'draft', label: 'Draft', color: Colors.textMuted },
+                  { status: 'submitted', label: 'Submitted', color: Colors.primary },
+                  { status: 'under_review', label: 'In review', color: Colors.warning },
+                  { status: 'documents_required', label: 'Documents needed', color: Colors.danger },
+                  { status: 'resubmitted', label: 'Resubmitted', color: Colors.secondary },
+                  { status: 'approved', label: 'Approved', color: Colors.success },
+                  { status: 'rejected', label: 'Rejected', color: Colors.danger },
+                ].map((item) => {
+                  const count = applications.filter((app) => app.status === item.status).length;
+                  if (count === 0) return null;
+                  return (
+                    <View key={item.status} style={styles.statusChartRow}>
+                      <Text style={styles.statusChartLabel}>{item.label}</Text>
+                      <View style={styles.statusChartTrack}>
+                        <View
+                          style={[
+                            styles.statusChartFill,
+                            {
+                              width: `${(count / applications.length) * 100}%`,
+                              backgroundColor: item.color,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={styles.statusChartCount}>{count}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
             {applications.slice(0, 2).map((app) => (
               <View key={app.id} style={styles.recItem}>
                 <View style={{ flex: 1, gap: 4 }}>
@@ -258,4 +291,16 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     paddingTop: Spacing.xs,
   },
+  statusChart: { gap: Spacing.sm, paddingTop: Spacing.md },
+  statusChartRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  statusChartLabel: { width: 112, fontSize: 12, color: Colors.textSecondary },
+  statusChartTrack: {
+    height: 8,
+    flex: 1,
+    overflow: 'hidden',
+    borderRadius: 4,
+    backgroundColor: Colors.border,
+  },
+  statusChartFill: { height: '100%', borderRadius: 4 },
+  statusChartCount: { width: 20, textAlign: 'right', fontSize: 12, fontWeight: '700', color: Colors.text },
 });

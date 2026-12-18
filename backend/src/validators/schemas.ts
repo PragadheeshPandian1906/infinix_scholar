@@ -59,14 +59,9 @@ export const scholarshipInputSchema = z.object({
 });
 
 export const documentTypeEnum = z.enum([
-  'income_certificate',
-  'marksheet',
   'identity_proof',
-  'bank_passbook',
-  'bonafide_certificate',
-  'sports_certificate',
-  'achievement_certificate',
-  'other',
+  'marksheet',
+  'income_certificate',
 ]);
 
 export const applicationDraftSchema = z.object({
@@ -81,7 +76,7 @@ export const applicationReviewSchema = z.object({
   admin_comments: z.string().max(2000).optional(),
   requested_documents: z
     .array(documentTypeEnum)
-    .max(8)
+    .max(3)
     .refine((documents) => new Set(documents).size === documents.length, 'Documents must be unique')
     .optional(),
 });

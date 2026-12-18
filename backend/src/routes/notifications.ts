@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { listNotifications, markNotificationRead } from '../services/notificationService.js';
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole('student'));
 
 router.get('/', async (req, res) => {
   const items = await listNotifications(req.user!.id);

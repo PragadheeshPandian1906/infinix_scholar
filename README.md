@@ -12,6 +12,9 @@ infinix_scholar/
 └── supabase/migrations/  # Database schema, policies, and seed data
 ```
 
+For the system diagram, frontend route map, backend API reference, and current
+known gaps, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
 ## Requirements
 
 - Node.js and npm
@@ -24,7 +27,7 @@ On Windows, the default Tesseract location is `C:\Program Files\Tesseract-OCR\te
 
 ## Supabase setup
 
-In the Supabase project, open **SQL Editor** and run these files once, in order:
+Use the Supabase project whose URL is configured as `SUPABASE_URL` in `backend/.env`. In its dashboard, open **SQL Editor → New query**. For a new project, copy and run each SQL file below separately, in order, and confirm it completes before moving to the next:
 
 1. `supabase/migrations/001_schema.sql`
 2. `supabase/migrations/002_rls_and_storage.sql`
@@ -32,7 +35,11 @@ In the Supabase project, open **SQL Editor** and run these files once, in order:
 4. `supabase/migrations/005_signup_profile_phone.sql`
 5. `supabase/migrations/006_application_lifecycle_security.sql`
 
-`004_admin_provisioning_guide.sql` is a guide, not a required schema migration. Student registrations are created by the backend as confirmed users, so they do not need email verification.
+If the project already has migrations 001–005 applied, run only `006_application_lifecycle_security.sql`; do not rerun earlier files. If you are unsure which migrations were applied, check the project's schema before running them again. Avoid rerunning the schema and RLS files against an existing setup.
+
+`004_admin_provisioning_guide.sql` is instructions, not a migration to run. To provision an admin, create the user in **Authentication → Users**, then follow the SQL example in that guide to set the user's profile role to `admin`. Public registration always creates student accounts.
+
+Never paste the Supabase service-role key into SQL Editor, commit it, or put it in the frontend. If a query fails, stop and resolve the error before rerunning migration files.
 
 ## Environment files
 
@@ -62,8 +69,13 @@ SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-private-service-role-key
 ML_SERVICE_URL=http://127.0.0.1:8000
 GEMINI_API_KEY=your-gemini-api-key
-ALLOWED_ORIGINS=http://localhost:8081
+ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081
 ```
+
+The backend permits browser requests only from origins listed in
+`ALLOWED_ORIGINS`. If you open the web app from another host or port, add that
+exact origin as a comma-separated value and restart the backend. Native Expo
+requests do not send a browser `Origin` header.
 
 ### `ml/.env`
 
@@ -158,6 +170,8 @@ If the phone cannot reach the backend while both devices are on the same Wi-Fi:
 ## OCR behavior and troubleshooting
 
 - Uploads support PDF, JPEG, PNG, and WEBP files up to 10 MB.
+- The application document categories are Aadhaar (`identity_proof`), marksheet, and family income certificate. Documents remain optional at initial submission; an admin can request one or more of these categories during review.
+- Admin review can open an attached PDF through a short-lived signed URL, approve individual documents as verified, and approve or reject an application. Application approval records ScholarAI's review decision, not an external scholarship award.
 - Text-based PDFs are read with `pypdf`. Pages without embedded text are rendered with `pypdfium2` and passed to Tesseract.
 - Images are read with Tesseract. Use clear, upright, high-resolution scans for best results.
 - OCR is decision support only; it does not prove document authenticity and must not automatically reject an application.
