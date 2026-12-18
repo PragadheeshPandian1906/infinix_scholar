@@ -52,9 +52,11 @@ Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `backend/.env` (defaults:
 with `ollama pull llama3.2:3b`. Connection, timeout, and model errors are
 returned as API errors rather than silently
 replaced with a generic response.
-Questions about the authenticated student's application history are answered
-from their own application records; saved profile-field questions are answered
-from their own student details. Neither private record set is sent to Ollama.
+Every chat prompt includes the authenticated student's own `profiles` and
+`student_details` fields and application names/status/dates. The backend
+rejects chat requests if `OLLAMA_BASE_URL` is not a loopback address. The
+chatbot excludes other students' records, uploaded documents/OCR, application
+answers, and reviewer comments.
 
 ## Notifications (`/api/notifications`)
 - `GET /api/notifications` — Sync rule-based deadline/missing-doc/match alerts and return notifications.

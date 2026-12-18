@@ -130,6 +130,14 @@ The Ollama service and model are configured with `OLLAMA_BASE_URL` and
 `POST /ml/ocr/verify`. It is intended for backend-to-ML traffic on the
 configured `ML_SERVICE_URL`, not direct browser or phone access.
 
+The chat assistant includes the signed-in student's `profiles` and
+`student_details` fields and application names/status/dates in every request to
+the configured local Ollama service. It retrieves up to six relevant active
+scholarships when needed. It never sends other students' data, uploaded
+documents/OCR, application answers, or reviewer comments. Speech transcription
+runs through the device/browser recognizer; assistant replies can be spoken
+using the device's English or Tamil voice.
+
 ## Known gaps to track
 
 - Admin analytics currently show actual all-time application counts, status

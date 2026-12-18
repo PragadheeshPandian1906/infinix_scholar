@@ -10,10 +10,21 @@
     "plugins": [
       "expo-router",
       "expo-sharing",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow $(PRODUCT_NAME) to transcribe your question.",
+          "speechRecognitionPermission": "Allow $(PRODUCT_NAME) to transcribe your question."
+        }
+      ]
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to transcribe your question.",
+        "NSMicrophoneUsageDescription": "Allow $(PRODUCT_NAME) to transcribe your question."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -22,7 +33,11 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.sowww.scholarai"
     },
     "web": {
       "bundler": "metro",

@@ -8,6 +8,7 @@
     "@supabase/supabase-js": "^2.95.0",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "^58.0.23",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.18",
     "expo-image-picker": "~58.0.10",
@@ -15,6 +16,7 @@
     "expo-router": "~58.1.1",
     "expo-sharing": "~58.0.24",
     "expo-speech": "~58.0.4",
+    "expo-speech-recognition": "^58.2.0",
     "expo-status-bar": "~58.0.6",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
@@ -26,13 +28,15 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@expo/ngrok": "^4.1.0",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "start:phone:tunnel": "expo start --dev-client --tunnel --clear",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit"
   },

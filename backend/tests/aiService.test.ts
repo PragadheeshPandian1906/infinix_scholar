@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(),
   ollamaFetch: vi.fn(),
+  ollamaBaseUrl: 'http://127.0.0.1:11434',
 }));
 
 vi.mock('../src/config/env.js', () => ({
   getEnv: () => ({
-    OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    OLLAMA_BASE_URL: mocks.ollamaBaseUrl,
     OLLAMA_MODEL: 'llama3.2:3b',
   }),
 }));
@@ -40,6 +41,7 @@ function makeQuery(result: { data: unknown; error: null }, onEq?: (column: strin
 
 describe('AI service privacy', () => {
   beforeEach(() => {
+    mocks.ollamaBaseUrl = 'http://127.0.0.1:11434';
     mocks.ollamaFetch.mockReset().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -55,15 +57,33 @@ describe('AI service privacy', () => {
     vi.unstubAllGlobals();
   });
 
-  it('answers a student CGPA question from their own profile without sending profile data to Ollama', async () => {
+  it('includes the signed-in student’s profile and application summary in each chat prompt', async () => {
     const profileEq = vi.fn();
-    const profileQuery = makeQuery({
-      data: { cgpa: 8.75 },
-      error: null,
-    }, profileEq);
+    const detailsEq = vi.fn();
+    const applicationEq = vi.fn();
     mocks.getSupabaseAdmin.mockReturnValue({
       from: (table: string) => {
-        if (table === 'student_details') return profileQuery;
+        if (table === 'profiles') {
+          return makeQuery({
+            data: { full_name: 'Student Name', email: 'student@example.com', phone: '5551234' },
+            error: null,
+          }, profileEq);
+        }
+        if (table === 'student_details') {
+          return makeQuery({ data: { cgpa: 8.75, annual_family_income: 120000 }, error: null }, detailsEq);
+        }
+        if (table === 'applications') {
+          return makeQuery({
+            data: [
+              {
+                status: 'under_review',
+                submitted_at: '2026-12-01T10:00:00Z',
+                scholarships: { name: 'Student Scholarship' },
+              },
+            ],
+            error: null,
+          }, applicationEq);
+        }
         if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
         throw new Error(`Unexpected Supabase table access: ${table}`);
       },
@@ -75,13 +95,23 @@ describe('AI service privacy', () => {
       language: 'en',
     });
 
-    expect(profileEq).toHaveBeenCalledWith('user_id', 'student-id');
-    expect(response.answer).toBe('Your CGPA is 8.75/10.');
+    expect(profileEq).toHaveBeenCalledWith('id', 'student-id');
+    expect(detailsEq).toHaveBeenCalledWith('user_id', 'student-id');
+    expect(applicationEq).toHaveBeenCalledWith('user_id', 'student-id');
+    expect(response.answer).toBe('Scholarship guidance.');
     expect(response.sources).toEqual([]);
-    expect(mocks.ollamaFetch).not.toHaveBeenCalled();
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('"full_name": "Student Name"');
+    expect(prompt).toContain('"cgpa": 8.75');
+    expect(prompt).toContain('"annual_family_income": 120000');
+    expect(prompt).toContain('Student Scholarship');
+    expect(prompt).toContain('"status": "under_review"');
   });
 
-  it('answers application history from only the authenticated user’s records without calling Ollama', async () => {
+  it('sends the authenticated student’s application summary without answer/comment fields', async () => {
     const applicationEq = vi.fn();
     const applicationQuery = makeQuery({
       data: [
@@ -101,6 +131,8 @@ describe('AI service privacy', () => {
     let savedMessages: Array<{ role: string; content: string; sources: unknown[] }> = [];
     mocks.getSupabaseAdmin.mockReturnValue({
       from: (table: string) => {
+        if (table === 'profiles') return makeQuery({ data: { full_name: 'Student Name' }, error: null });
+        if (table === 'student_details') return makeQuery({ data: { cgpa: 8.75 }, error: null });
         if (table === 'applications') return applicationQuery;
         if (table === 'chatbot_messages') {
           return {
@@ -121,15 +153,230 @@ describe('AI service privacy', () => {
     });
 
     expect(applicationEq).toHaveBeenCalledWith('user_id', 'student-id');
-    expect(response.answer).toContain('Student Applied Scholarship: under review');
-    expect(response.answer).toContain('Drafts (not submitted):');
-    expect(response.answer).toContain('Draft Scholarship: draft');
+    expect(response.answer).toBe('Scholarship guidance.');
     expect(response.sources).toEqual([]);
     expect(savedMessages[1].content).toBe(response.answer);
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('Student Applied Scholarship');
+    expect(prompt).toContain('Draft Scholarship');
+    expect(prompt).not.toContain('admin_comments');
+    expect(prompt).not.toContain('statement_of_purpose');
+    expect(prompt).not.toContain('"answers"');
+  });
+
+  it('retrieves a Tamil profile question and instructs Ollama to answer in Tamil', async () => {
+    const profileEq = vi.fn();
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'profiles') return makeQuery({ data: { full_name: 'Tamil Student' }, error: null });
+        if (table === 'student_details') {
+          return makeQuery({ data: { cgpa: 8.75 }, error: null }, profileEq);
+        }
+        if (table === 'applications') return makeQuery({ data: [], error: null });
+        if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    await chatWithAssistant({
+      userId: 'student-id',
+      message: 'என் CGPA என்ன?',
+      language: 'ta',
+    });
+
+    expect(profileEq).toHaveBeenCalledWith('user_id', 'student-id');
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('"cgpa": 8.75');
+    expect(prompt).toContain('Respond clearly in Tamil (தமிழ்)');
+    expect(prompt).toContain('என் CGPA என்ன?');
+  });
+
+  it('retrieves the student name and CGPA from a colloquial Tamil question', async () => {
+    const profileEq = vi.fn();
+    const fullNameEq = vi.fn();
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'student_details') {
+          return makeQuery({ data: { cgpa: 8.75 }, error: null }, profileEq);
+        }
+        if (table === 'profiles') {
+          return makeQuery({ data: { full_name: 'Tamil Student' }, error: null }, fullNameEq);
+        }
+        if (table === 'applications') return makeQuery({ data: [], error: null });
+        if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    const response = await chatWithAssistant({
+      userId: 'student-id',
+      message: 'என் பேர் மற்றும் என் சிஜிபிஏ என்ன?',
+      language: 'ta',
+    });
+
+    expect(profileEq).toHaveBeenCalledWith('user_id', 'student-id');
+    expect(fullNameEq).toHaveBeenCalledWith('id', 'student-id');
+    expect(response.sources).toEqual([]);
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('"full_name": "Tamil Student"');
+    expect(prompt).toContain('"cgpa": 8.75');
+    expect(prompt).toContain('என் பேர் மற்றும் என் சிஜிபிஏ என்ன?');
+  });
+
+  it('retrieves only the signed-in student’s application summary for Tamil status questions', async () => {
+    const applicationEq = vi.fn();
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'profiles') return makeQuery({ data: { full_name: 'Tamil Student' }, error: null });
+        if (table === 'student_details') return makeQuery({ data: { cgpa: 8.75 }, error: null });
+        if (table === 'applications') {
+          return makeQuery({
+            data: [
+              {
+                status: 'under_review',
+                submitted_at: '2026-12-01T10:00:00Z',
+                scholarships: { name: 'Student Application' },
+              },
+            ],
+            error: null,
+          }, applicationEq);
+        }
+        if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    await chatWithAssistant({
+      userId: 'student-id',
+      message: 'எனது விண்ணப்பத்தின் நிலை என்ன?',
+      language: 'ta',
+    });
+
+    expect(applicationEq).toHaveBeenCalledWith('user_id', 'student-id');
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('Student Application');
+    expect(prompt).toContain('Respond clearly in Tamil (தமிழ்)');
+    expect(prompt).not.toContain('application answers');
+  });
+
+  it('handles “who am I” using only the signed-in student’s profile fields', async () => {
+    const profileEq = vi.fn();
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'profiles') return makeQuery({ data: { full_name: 'Student Name' }, error: null });
+        if (table === 'student_details') {
+          return makeQuery({ data: { cgpa: 8.75 }, error: null }, profileEq);
+        }
+        if (table === 'applications') return makeQuery({ data: [], error: null });
+        if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    await chatWithAssistant({
+      userId: 'student-id',
+      message: 'Who am I?',
+      language: 'en',
+    });
+
+    expect(profileEq).toHaveBeenCalledWith('user_id', 'student-id');
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('Student Name');
+    expect(prompt).toContain('"cgpa": 8.75');
+  });
+
+  it('answers “say about me” with all profile and application context and no unrelated scholarships', async () => {
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'profiles') {
+          return makeQuery({ data: { full_name: 'Student Name', phone: '5551234' }, error: null });
+        }
+        if (table === 'student_details') {
+          return makeQuery({
+            data: {
+              date_of_birth: '2005-04-03',
+              address: 'Student Address',
+              cgpa: 8.75,
+              annual_family_income: 120000,
+            },
+            error: null,
+          });
+        }
+        if (table === 'applications') {
+          return makeQuery({
+            data: [
+              {
+                status: 'under_review',
+                submitted_at: '2026-12-01T10:00:00Z',
+                scholarships: { name: 'Student Scholarship' },
+              },
+            ],
+            error: null,
+          });
+        }
+        if (table === 'chatbot_messages') return { insert: async () => ({ error: null }) };
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    const response = await chatWithAssistant({
+      userId: 'student-id',
+      message: 'Say about me',
+      language: 'en',
+    });
+
+    expect(response.sources).toEqual([]);
+    const requestBody = JSON.parse(mocks.ollamaFetch.mock.calls[0][1].body) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = requestBody.messages.map((message) => message.content).join('\n');
+    expect(prompt).toContain('"full_name": "Student Name"');
+    expect(prompt).toContain('"date_of_birth": "2005-04-03"');
+    expect(prompt).toContain('"address": "Student Address"');
+    expect(prompt).toContain('Student Scholarship');
+    expect(prompt).toContain('RETRIEVED PUBLIC SCHOLARSHIPS:\n[]');
+  });
+
+  it('does not send private student context to a non-local Ollama URL', async () => {
+    mocks.ollamaBaseUrl = 'https://ollama.example.com';
+    mocks.getSupabaseAdmin.mockReturnValue({
+      from: (table: string) => {
+        if (table === 'profiles') return makeQuery({ data: { full_name: 'Student Name' }, error: null });
+        if (table === 'student_details') {
+          return makeQuery({ data: { cgpa: 8.75 }, error: null });
+        }
+        if (table === 'applications') return makeQuery({ data: [], error: null });
+        throw new Error(`Unexpected Supabase table access: ${table}`);
+      },
+    });
+
+    await expect(
+      chatWithAssistant({
+        userId: 'student-id',
+        message: 'What is my CGPA?',
+        language: 'en',
+      }),
+    ).rejects.toThrow('Private student context can only be sent to a local Ollama service');
+
     expect(mocks.ollamaFetch).not.toHaveBeenCalled();
   });
 
-  it('uses only public scholarship context for general questions sent to Ollama', async () => {
+  it('sends the current user’s context alongside public scholarships without other users’ private data', async () => {
     const scholarship = {
       id: 'scholarship-id',
       name: 'Example Scholarship',
@@ -163,6 +410,18 @@ describe('AI service privacy', () => {
           percentage: null,
           annual_family_income: 9876543,
         },
+        error: null,
+      },
+      applications: {
+        data: [
+          {
+            status: 'under_review',
+            submitted_at: '2026-12-01T10:00:00Z',
+            scholarships: { name: 'My Application Scholarship' },
+            statement_of_purpose: 'Private essay content',
+            admin_comments: 'private reviewer comment',
+          },
+        ],
         error: null,
       },
       scholarships: { data: [scholarship], error: null },
@@ -200,10 +459,12 @@ describe('AI service privacy', () => {
     const prompt = requestBody.messages.map((message) => message.content).join('\n');
     expect(prompt).toContain('Example Scholarship');
     expect(prompt).toContain('What scholarships are available?');
-    expect(prompt).not.toContain('Private Student Name');
-    expect(prompt).not.toContain('9876543210');
-    expect(prompt).not.toContain('9876543');
+    expect(prompt).toContain('Private Student Name');
+    expect(prompt).toContain('9876543210');
+    expect(prompt).toContain('9876543');
+    expect(prompt).toContain('My Application Scholarship');
     expect(prompt).not.toContain('Other Student Scholarship');
+    expect(prompt).not.toContain('Private essay content');
     expect(prompt).not.toContain('private reviewer comment');
   });
 
@@ -242,6 +503,7 @@ describe('AI service privacy', () => {
       new Response(JSON.stringify({ error: 'model not found' }), { status: 404 }),
     );
     const results: Record<string, { data: unknown; error: null }> = {
+      profiles: { data: { full_name: 'Student Name' }, error: null },
       student_details: { data: null, error: null },
       scholarships: {
         data: [

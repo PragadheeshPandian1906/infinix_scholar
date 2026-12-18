@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Speech from 'expo-speech';
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { Card, ErrorBanner, LoadingState, ScreenContainer } from '../../components/ui';
 import { Colors, Radius, Spacing, Typography } from '../../constants/theme';
 import { apiRequest } from '../../services/api';
@@ -14,7 +15,23 @@ export default function ChatbotScreen() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useSpeechRecognitionEvent('start', () => setListening(true));
+  useSpeechRecognitionEvent('end', () => setListening(false));
+  useSpeechRecognitionEvent('result', (event) => {
+    const transcript = event.results[0]?.transcript;
+    if (transcript) setInput(transcript);
+  });
+  useSpeechRecognitionEvent('error', (event) => {
+    setListening(false);
+    setError(
+      language === 'ta'
+        ? 'பேச்சை அடையாளம் காண முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+        : event.message || 'Speech recognition failed. Please try again.',
+    );
+  });
 
   useEffect(() => {
     apiRequest<ChatMessageItem[]>('/api/chat/history')
@@ -63,6 +80,35 @@ export default function ChatbotScreen() {
     Speech.speak(text, { language: lang === 'ta' ? 'ta-IN' : 'en-IN' });
   };
 
+  const toggleVoiceInput = async () => {
+    if (listening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+
+    setError(null);
+    try {
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        setError(
+          language === 'ta'
+            ? 'குரல் உள்ளீட்டிற்கு மைக்ரோஃபோன் மற்றும் பேச்சு அறிதல் அனுமதி தேவை.'
+            : 'Microphone and speech-recognition permission is required for voice input.',
+        );
+        return;
+      }
+
+      setInput('');
+      ExpoSpeechRecognitionModule.start({
+        lang: language === 'ta' ? 'ta-IN' : 'en-IN',
+        interimResults: true,
+        continuous: false,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start speech recognition.');
+    }
+  };
+
   const openSource = async (url: string) => {
     try {
       await Linking.openURL(url);
@@ -93,6 +139,11 @@ export default function ChatbotScreen() {
         <Text style={Typography.caption}>
           Ask about scholarships, deterministic eligibility, required documents, deadlines, or your application status.
         </Text>
+        <Text style={[Typography.caption, styles.privacyNotice]}>
+          {language === 'ta'
+            ? 'ஒவ்வொரு செய்தியுடனும் உங்கள் தொடர்பு, முகவரி, பிறந்த தேதி, கல்வி, நிதி, சாதனை விவரங்கள் மற்றும் விண்ணப்பப் பெயர்/நிலை/தேதிகள் இந்தக் கணினியின் உள்ளூர் Ollama-க்கு அனுப்பப்படும். ஆவணங்கள், OCR, கட்டுரை பதில்கள், மதிப்பாய்வாளர் கருத்துகள், பிற மாணவர் தரவுகள் சேர்க்கப்படாது.'
+            : 'Every message sends your contact, address, birth date, education, financial, and achievement profile fields plus application names/status/dates to this computer’s local Ollama. Documents, OCR, essay answers, reviewer comments, and other students’ data are excluded.'}
+        </Text>
       </Card>
 
       {loading ? (
@@ -121,7 +172,11 @@ export default function ChatbotScreen() {
                   {msg.role === 'user' ? 'You' : 'ScholarAI'}
                 </Text>
                 {msg.role === 'assistant' && (
-                  <Pressable onPress={() => speakText(msg.content, msg.language)}>
+                  <Pressable
+                    onPress={() => speakText(msg.content, msg.language)}
+                    accessibilityRole="button"
+                    accessibilityLabel={msg.language === 'ta' ? 'பதிலை ஒலியாகக் கேளுங்கள்' : 'Speak answer'}
+                  >
                     <Ionicons name="volume-high-outline" size={18} color={Colors.primary} />
                   </Pressable>
                 )}
@@ -171,6 +226,27 @@ export default function ChatbotScreen() {
             multiline
           />
           <Pressable
+            onPress={toggleVoiceInput}
+            disabled={sending}
+            accessibilityRole="button"
+            accessibilityLabel={
+              language === 'ta'
+                ? listening
+                  ? 'குரல் உள்ளீட்டை நிறுத்து'
+                  : 'குரல் உள்ளீட்டைத் தொடங்கு'
+                : listening
+                  ? 'Stop voice input'
+                  : 'Start voice input'
+            }
+            style={[styles.voiceBtn, listening && styles.voiceBtnActive, sending && { opacity: 0.5 }]}
+          >
+            <Ionicons
+              name={listening ? 'mic-off' : 'mic-outline'}
+              size={20}
+              color={listening ? Colors.white : Colors.primary}
+            />
+          </Pressable>
+          <Pressable
             onPress={sendMessage}
             disabled={sending}
             style={[styles.sendBtn, sending && { opacity: 0.5 }]}
@@ -178,6 +254,11 @@ export default function ChatbotScreen() {
             <Ionicons name="send" size={20} color={Colors.white} />
           </Pressable>
         </View>
+        <Text style={[Typography.caption, styles.voiceNotice]}>
+          {language === 'ta'
+            ? 'குரல் உரையாக்கம் உங்கள் சாதனம் அல்லது உலாவியின் பேச்சு அறிதல் சேவையைப் பயன்படுத்தும்.'
+            : 'Voice transcription uses your device or browser speech-recognition service.'}
+        </Text>
       </Card>
     </ScreenContainer>
   );
@@ -196,6 +277,7 @@ const styles = StyleSheet.create({
   langBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   langText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
   langTextActive: { color: Colors.white },
+  privacyNotice: { marginTop: Spacing.xs },
   bubble: {
     padding: Spacing.md,
     borderRadius: Radius.md,
@@ -236,6 +318,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.text,
   },
+  voiceBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  voiceNotice: { marginTop: Spacing.xs },
   sendBtn: {
     width: 44,
     height: 44,

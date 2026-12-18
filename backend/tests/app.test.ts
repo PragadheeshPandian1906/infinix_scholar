@@ -34,6 +34,18 @@ describe('CORS origin policy', () => {
     expect(response.headers['access-control-allow-origin']).toBe('http://localhost:8081');
   });
 
+  it('allows the local web preview origin on port 8765', async () => {
+    process.env.ALLOWED_ORIGINS =
+      'http://localhost:8081,http://127.0.0.1:8081,http://localhost:8765,http://127.0.0.1:8765';
+
+    const response = await request(createApp())
+      .get('/not-found')
+      .set('Origin', 'http://127.0.0.1:8765')
+      .expect(404);
+
+    expect(response.headers['access-control-allow-origin']).toBe('http://127.0.0.1:8765');
+  });
+
   it('rejects unconfigured web origins', async () => {
     process.env.ALLOWED_ORIGINS = 'http://localhost:8081';
 

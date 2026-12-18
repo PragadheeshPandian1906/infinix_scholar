@@ -21,7 +21,7 @@ known gaps, see [ARCHITECTURE.md](./ARCHITECTURE.md).
 - Python 3.10 or later
 - A Supabase project
 - Tesseract OCR installed on the PC for image and scanned-PDF OCR
-- Expo Go on a phone for mobile testing
+- An Expo development build on a phone for native microphone speech recognition (Expo Go does not include that native module)
 
 On Windows, the default Tesseract location is `C:\Program Files\Tesseract-OCR\tesseract.exe`.
 
@@ -70,7 +70,7 @@ SUPABASE_SERVICE_ROLE_KEY=your-private-service-role-key
 ML_SERVICE_URL=http://127.0.0.1:8000
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=llama3.2:3b
-ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081
+ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081,http://localhost:8765,http://127.0.0.1:8765
 ```
 
 The chatbot and AI Writer use the local Ollama service; no model-provider API
@@ -145,23 +145,35 @@ npm run dev
 
 The backend should report that it is listening on port `5000`.
 
-### 3. Start Expo
+### 3. Start the frontend
+
+For web:
 
 ```powershell
 cd D:\infinix_hack\infinix_scholar\frontend
-npx expo start --lan
-```
-
-Open **Expo Go** on the phone and scan the QR code. The PC and phone should be on the same Wi-Fi. Expo tunnel mode is optional and may require an Expo login:
-
-```powershell
-npx expo start --tunnel --clear
-```
-
-For web preview instead:
-
-```powershell
 npx expo start --web
+```
+
+Web microphone input works in browsers that support speech recognition.
+
+For native Android, build and launch the development app (requires Android Studio/SDK):
+
+```powershell
+npx expo run:android
+```
+
+For later native development sessions, start the development-client server:
+
+```powershell
+npx expo start --dev-client --lan
+```
+
+Open the installed development app on your phone; Expo Go does not include the native speech-recognition module. On iOS, use `npx expo run:ios` on macOS. Microphone and speech-recognition permissions are requested when you tap the mic. Transcription may be processed by the device/browser speech service. Tap the speaker icon on an assistant reply to hear it in English or Tamil.
+
+The PC and phone should be on the same Wi-Fi. Expo tunnel mode is optional and may require an Expo login:
+
+```powershell
+npx expo start --dev-client --tunnel --clear
 ```
 
 ## Verify connectivity
@@ -190,7 +202,7 @@ If the phone cannot reach the backend while both devices are on the same Wi-Fi:
 - OCR is decision support only; it does not prove document authenticity and must not automatically reject an application.
 - Scholarship recommendations use deterministic eligibility checks first, then a synthetic-relevance model to rank eligible matches when its ML artifact is available. The model does not predict actual scholarship awards; see [ml/README.md](./ml/README.md).
 - Supporting documents are optional for initial application submission. Scholarship document lists are guidance; an administrator may request documents during review.
-- Personal application-history and saved-profile questions are answered directly from the authenticated student's own records; those private details are not sent to Ollama. General scholarship chat sends relevant public scholarship details and the user's question, not profile, income, document, or reviewer-comment data. The AI Writer uses placeholders instead of sending personal profile facts. Avoid entering sensitive identifiers in prompts and review all generated drafts.
+- Every scholarship chat prompt includes the signed-in user's `profiles` and `student_details` fields and their own application names/status/dates, plus relevant active scholarship records when needed. This private context is sent only to a loopback Ollama URL; the backend refuses non-local destinations. Application essays/answers, uploaded documents/OCR, reviewer comments, and other students' records are excluded. The AI Writer uses placeholders instead of sending personal profile facts.
 - If Ollama is unavailable or the configured model is missing, the API reports an error instead of returning a repeated generic answer. Confirm Ollama is running, run `ollama pull llama3.2:3b`, and check `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `backend/.env`.
 - Application status changes are stored in `application_status_history`. A document request moves an application to `documents_required`; the student's next submission is recorded as `resubmitted`, after which an administrator resumes review.
 - Every submitted/resubmitted version is saved as a read-only application snapshot for admin review.
