@@ -149,14 +149,25 @@ The backend should report that it is listening on port `5000`.
 
 ```powershell
 cd D:\infinix_hack\infinix_scholar\frontend
-npx expo start --lan
+npm run start:phone
 ```
 
-Open **Expo Go** on the phone and scan the QR code. The PC and phone should be on the same Wi-Fi. Expo tunnel mode is optional and may require an Expo login:
+This command detects the PC's current Wi-Fi IPv4 address and the backend's
+`PORT` from `backend/.env`, updates only `EXPO_PUBLIC_BACKEND_URL` in
+`frontend/.env`, and starts Expo in LAN mode with a clean cache. Keep the
+backend terminal running. Open **Expo Go** on the phone and scan the new QR
+code; the PC and phone must be on the same Wi-Fi.
+
+If Expo Go still cannot load the project over LAN, stop Expo and try its
+tunnel for Metro connectivity:
 
 ```powershell
-npx expo start --tunnel --clear
+npm run start:phone:tunnel
 ```
+
+The tunnel only connects Expo Go to Metro; API requests still need the PC's
+current Wi-Fi address and a running backend. `npm run start:phone` refreshes
+that address automatically each time you use it.
 
 For web preview instead:
 
@@ -175,10 +186,11 @@ On the phone, open `http://YOUR_PC_WIFI_IPV4:5000/health` in its browser. If thi
 
 If the phone cannot reach the backend while both devices are on the same Wi-Fi:
 
-1. Confirm `frontend/.env` contains the PC's current Wi-Fi IPv4 address.
-2. Keep the backend terminal running; it must listen on `0.0.0.0:5000`.
-3. In Windows Defender Firewall, allow Node.js or inbound TCP port `5000` on **Private** networks. Do not turn the firewall off.
-4. Avoid guest Wi-Fi or networks with client/device isolation.
+1. Run `npm run start:phone` again after changing Wi-Fi; it refreshes the frontend URL and clears Expo's cache.
+2. Confirm `http://127.0.0.1:5000/health` works on the PC and the backend terminal says it is listening on `0.0.0.0:5000`.
+3. Open `http://<PC_WIFI_IPV4>:5000/health` on the phone. If it does not load, allow inbound TCP port `5000` for **Private** networks in Windows Defender Firewall; do not turn the firewall off.
+4. Avoid guest Wi-Fi, VPN routes, or networks with client/device isolation.
+5. If Expo Go still cannot load the JavaScript bundle, try the Metro tunnel command above. This does not bypass backend firewall or API reachability.
 
 ## OCR behavior and troubleshooting
 
