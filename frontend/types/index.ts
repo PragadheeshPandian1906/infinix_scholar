@@ -234,3 +234,70 @@ export interface ChatMessageItem {
   }>;
   created_at?: string;
 }
+
+export interface StudentAdditionalInformation {
+  id?: string;
+  user_id?: string;
+  active_backlogs?: number | null;
+  historical_backlogs?: number | null;
+  attendance_percentage?: number | null;
+  family_members_count?: number | null;
+  earning_members_count?: number | null;
+  dependents_count?: number | null;
+  siblings_studying_count?: number | null;
+  monthly_household_expenses?: number | null;
+  career_goals?: string | null;
+  leadership_experience?: string | null;
+  volunteer_experience?: string | null;
+  special_circumstances?: string | null;
+}
+
+export interface SemesterPerformance {
+  id: string;
+  user_id: string;
+  semester_number: number;
+  cgpa: number;
+  academic_year?: string | null;
+  created_at?: string;
+}
+
+export interface StudentAchievement {
+  id: string;
+  user_id: string;
+  title: string;
+  category: string;
+  achievement_level: string;
+  achievement_year: number;
+  description?: string | null;
+  certificate_path?: string | null;
+  verification_status: 'pending' | 'verified' | 'rejected';
+  created_at?: string;
+}
+
+export interface ReadinessResult {
+  application_id: string;
+  student_name: string;
+  scholarship_name: string;
+  readiness_score: number;
+  maximum_score: number;
+  readiness_category: string;
+  category_breakdown: Record<string, { score: number; maximum: number; details: string[] }>;
+  eligibility_status: EligibilityStatus;
+  eligibility: EligibilityEvaluation;
+  strengths: string[];
+  areas_to_improve: string[];
+  missing_information: string[];
+  assessment_status: 'Complete' | 'Incomplete Assessment';
+  assessment_date: string;
+  rule_version: string;
+}
+
+export interface SegmentResult {
+  student_id: string;
+  student_name: string;
+  primary_segment: string;
+  matching_segments: string[];
+  reasoning: Record<string, string>;
+  assessment_timestamp: string;
+  rule_version: string;
+}

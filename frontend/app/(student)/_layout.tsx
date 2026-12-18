@@ -51,6 +51,13 @@ export default function StudentLayout() {
           tabBarIcon: ({ color, size }) => <Ionicons name="person-outline" size={size} color={String(color)} />,
         }}
       />
+      <Tabs.Screen
+        name="additional-information"
+        options={{
+          title: 'Additional',
+          tabBarIcon: ({ color, size }) => <Ionicons name="information-circle-outline" size={size} color={String(color)} />,
+        }}
+      />
 
       {/* Secondary Student Routes (reachable from Dashboard, Scholarship Details, Profile, etc.) */}
       <Tabs.Screen name="scholarship/[id]" options={{ href: null }} />
