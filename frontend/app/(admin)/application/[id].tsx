@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -11,6 +11,7 @@ import {
   ScreenContainer,
   StatusBadge,
 } from '../../../components/ui';
+import { DocumentPreviewButton } from '../../../components/DocumentPreviewButton';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
 import { getDocumentTypeLabel, REQUIRED_DOCUMENT_TYPES } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
@@ -119,15 +120,6 @@ export default function AdminApplicationReviewDetailScreen() {
       setError(err instanceof Error ? err.message : 'Document review update failed');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const previewDoc = async (docId: string) => {
-    try {
-      const res = await apiRequest<{ signedUrl: string }>(`/api/documents/${docId}/signed-url`);
-      await Linking.openURL(res.signedUrl);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open document');
     }
   };
 
@@ -267,11 +259,12 @@ export default function AdminApplicationReviewDetailScreen() {
                       </>
                     )}
                     <View style={styles.docActions}>
-                      <Button
-                        title={doc.mime_type === 'application/pdf' ? 'View Submitted PDF' : 'Open Document'}
-                        variant="outline"
+                      <DocumentPreviewButton
+                        documentId={doc.id}
+                        fileName={doc.file_name}
+                        mimeType={doc.mime_type}
+                        onError={setError}
                         style={{ flex: 1 }}
-                        onPress={() => previewDoc(doc.id)}
                       />
                       <Button title="Approve Document" variant="secondary" style={{ flex: 1 }} onPress={() => verifyDoc(doc.id, 'verified')} />
                       <Button title="Flag" variant="danger" style={{ flex: 1 }} onPress={() => verifyDoc(doc.id, 'flagged')} />

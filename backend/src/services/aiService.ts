@@ -1,20 +1,74 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
 import { getEnv } from '../config/env.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { ScholarshipRecord, SupportedLanguage } from '../types/domain.js';
-import { evaluateEligibility } from './eligibilityService.js';
-import { computeProfileCompletion } from './profileService.js';
 
-function getGeminiClient(): GoogleGenAI | null {
+type OllamaMessage = {
+  role: 'system' | 'user';
+  content: string;
+};
+
+export async function generateOllamaResponse(messages: OllamaMessage[], task: 'chat' | 'writing') {
+  const { OLLAMA_BASE_URL, OLLAMA_MODEL } = getEnv();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+  let response: Response;
   try {
-    const { GEMINI_API_KEY } = getEnv();
-    if (!GEMINI_API_KEY || GEMINI_API_KEY.includes('your-gemini')) return null;
-    return new GoogleGenAI({ apiKey: GEMINI_API_KEY });
-  } catch {
-    return null;
+    response = await fetch(`${OLLAMA_BASE_URL.replace(/\/+$/, '')}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: OLLAMA_MODEL,
+        messages,
+        stream: false,
+        options: {
+          temperature: 0.3,
+          num_predict: 1200,
+        },
+      }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new AppError(504, 'The local Ollama model did not respond within 120 seconds. Please try again.');
+    }
+    console.error(`[Ollama ${task} Error]`, error instanceof Error ? error.message : 'Network request failed');
+    throw new AppError(
+      503,
+      `Could not connect to Ollama at ${OLLAMA_BASE_URL}. Start Ollama and verify the local service is running.`,
+    );
+  } finally {
+    clearTimeout(timeout);
   }
+
+  if (!response.ok) {
+    const errorMessage =
+      response.status === 404
+        ? `Ollama model "${OLLAMA_MODEL}" was not found. Run "ollama pull ${OLLAMA_MODEL}" and restart the backend.`
+        : `Ollama request failed with HTTP ${response.status}. Check that the local Ollama service is running.`;
+    console.error(`[Ollama ${task} Error] HTTP ${response.status}`);
+    throw new AppError(502, errorMessage);
+  }
+
+  let payload: {
+    message?: { content?: string | null };
+    error?: string;
+  };
+  try {
+    payload = (await response.json()) as typeof payload;
+  } catch {
+    throw new AppError(502, 'Ollama returned an invalid response. Please try again.');
+  }
+
+  if (payload.error) {
+    throw new AppError(502, `Ollama error: ${payload.error}`);
+  }
+  const content = payload.message?.content?.trim();
+  if (!content) throw new AppError(502, 'Ollama returned an empty response. Please try again.');
+  return content;
 }
 
 function rankRelevantScholarships(query: string, scholarships: ScholarshipRecord[]): ScholarshipRecord[] {
@@ -38,9 +92,155 @@ function rankRelevantScholarships(query: string, scholarships: ScholarshipRecord
   return scored.slice(0, 6).map((x) => x.sch);
 }
 
+const PERSONAL_PROFILE_FIELDS = [
+  { key: 'full_name', label: 'Name', tamilLabel: 'பெயர்', pattern: /\b(name|full name)\b/i },
+  { key: 'cgpa', label: 'CGPA', tamilLabel: 'CGPA', pattern: /\b(cgpa|gpa|grade point)\b/i },
+  { key: 'percentage', label: 'Percentage', tamilLabel: 'சதவீதம்', pattern: /\b(percent(?:age)?|marks)\b/i },
+  {
+    key: 'annual_family_income',
+    label: 'Annual family income',
+    tamilLabel: 'ஆண்டு குடும்ப வருமானம்',
+    pattern: /\b(income|family income|annual income)\b/i,
+    format: (value: unknown) => `₹${value}`,
+  },
+  { key: 'institution', label: 'Institution', tamilLabel: 'கல்வி நிறுவனம்', pattern: /\b(institution|college)\b/i },
+  { key: 'university', label: 'University', tamilLabel: 'பல்கலைக்கழகம்', pattern: /\buniversity\b/i },
+  { key: 'degree', label: 'Degree', tamilLabel: 'பட்டப்படிப்பு', pattern: /\b(degree|course)\b/i },
+  { key: 'department', label: 'Department', tamilLabel: 'துறை', pattern: /\bdepartment\b/i },
+  { key: 'current_year', label: 'Current year', tamilLabel: 'தற்போதைய ஆண்டு', pattern: /\b(current\s+)?year\b/i },
+  { key: 'current_semester', label: 'Current semester', tamilLabel: 'தற்போதைய பருவம்', pattern: /\bsemester\b/i },
+  { key: 'state', label: 'State', tamilLabel: 'மாநிலம்', pattern: /\bstate\b/i },
+  { key: 'district', label: 'District', tamilLabel: 'மாவட்டம்', pattern: /\bdistrict\b/i },
+  {
+    key: 'financial_category',
+    label: 'Financial category',
+    tamilLabel: 'நிதிப் பிரிவு',
+    pattern: /\b(financial category|category)\b/i,
+  },
+  { key: 'sports_achievements', label: 'Sports achievements', tamilLabel: 'விளையாட்டு சாதனைகள்', pattern: /\bsports?\b/i },
+  {
+    key: 'extracurricular_activities',
+    label: 'Extracurricular activities',
+    tamilLabel: 'பாடத்திட்டத்திற்கு அப்பாற்பட்ட செயல்பாடுகள்',
+    pattern: /\b(extracurricular|activities)\b/i,
+  },
+  { key: 'awards', label: 'Awards', tamilLabel: 'விருதுகள்', pattern: /\bawards?\b/i },
+  { key: 'certifications', label: 'Certifications', tamilLabel: 'சான்றிதழ்கள்', pattern: /\bcertifications?\b/i },
+  {
+    key: 'special_achievements',
+    label: 'Special achievements',
+    tamilLabel: 'சிறப்பு சாதனைகள்',
+    pattern: /\bachievements?\b/i,
+  },
+] as const;
+
+function getPersonalProfileFields(message: string) {
+  if (!/\b(my|mine|me)\b/i.test(message)) return [];
+
+  if (/\b(profile|personal (?:information|details|info))\b/i.test(message)) {
+    return PERSONAL_PROFILE_FIELDS;
+  }
+  return PERSONAL_PROFILE_FIELDS.filter((field) => field.pattern.test(message));
+}
+
+function formatPersonalProfile(
+  details: Record<string, unknown> | null,
+  fields: readonly (typeof PERSONAL_PROFILE_FIELDS)[number][],
+  language: SupportedLanguage,
+  fullName?: string | null,
+): string {
+  const isTamil = language === 'ta';
+  const lines = fields.map((field) => {
+    const value = field.key === 'full_name' ? fullName : details?.[field.key];
+    const label = isTamil ? field.tamilLabel : field.label;
+    if (value === null || value === undefined || value === '') {
+      return isTamil
+        ? `- ${label}: உங்கள் சுயவிவரத்தில் இன்னும் சேர்க்கப்படவில்லை`
+        : `- ${label}: not provided in your profile`;
+    }
+    const formattedValue =
+      'format' in field && field.format ? field.format(value) : String(value);
+    if (field.key === 'cgpa') {
+      return isTamil
+        ? `- ${label}: ${formattedValue}/10`
+        : `- ${label}: ${formattedValue}/10`;
+    }
+    if (field.key === 'percentage') return `- ${label}: ${formattedValue}%`;
+    return `- ${label}: ${formattedValue}`;
+  });
+
+  if (fields.length === 1) {
+    const value = details?.[fields[0].key];
+    const label = isTamil ? fields[0].tamilLabel : fields[0].label;
+    if (value === null || value === undefined || value === '') {
+      return isTamil
+        ? `உங்கள் ${label} உங்கள் சுயவிவரத்தில் இன்னும் சேர்க்கப்படவில்லை.`
+        : `I don't see your ${label.toLowerCase()} in your profile yet.`;
+    }
+    return isTamil
+      ? `உங்கள் ${label}: ${lines[0].split(': ').slice(1).join(': ')}`
+      : `Your ${label} is ${lines[0].split(': ').slice(1).join(': ')}.`;
+  }
+
+  return isTamil
+    ? `உங்கள் சுயவிவரத்தில் சேமிக்கப்பட்ட விவரங்கள்:\n${lines.join('\n')}`
+    : `Your saved profile details:\n${lines.join('\n')}`;
+}
+
+function isApplicationHistoryQuestion(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    /\b(?:what|which)\s+(?:scholarships?|applications?)\s+(?:(?:have|did)\s+(?:i|you)\s+)?appl(?:y|ied)\b/.test(
+      normalized,
+    ) ||
+    /\b(?:my\s+)?application\s+history\b/.test(normalized) ||
+    /\b(?:what\s+is\s+)?(?:my\s+)?application\s+status\b/.test(normalized) ||
+    /\bstatus\s+of\s+my\s+applications?\b/.test(normalized) ||
+    /\b(?:have|did)\s+(?:i|you)\s+appl(?:y|ied)\b/.test(normalized)
+  );
+}
+
+function formatApplicationHistory(applications: Array<{
+  status: string;
+  submitted_at: string | null;
+  scholarships: { name: string } | Array<{ name: string }> | null;
+}>): string {
+  const submittedApplications = applications.filter((application) => application.status !== 'draft');
+  const drafts = applications.filter((application) => application.status === 'draft');
+
+  if (submittedApplications.length === 0 && drafts.length === 0) {
+    return 'I do not see any scholarship applications on your account yet.';
+  }
+
+  const formatApplication = (application: (typeof applications)[number]) => {
+    const scholarship = Array.isArray(application.scholarships)
+      ? application.scholarships[0]
+      : application.scholarships;
+    const name = scholarship?.name ?? 'Unknown scholarship';
+    const status = application.status.replace(/_/g, ' ');
+    const submittedDate = application.submitted_at
+      ? `, submitted ${new Date(application.submitted_at).toLocaleDateString()}`
+      : '';
+    return `- ${name}: ${status}${submittedDate}`;
+  };
+
+  const sections: string[] = [];
+  if (submittedApplications.length > 0) {
+    sections.push(
+      `You have applied for:\n${submittedApplications.map(formatApplication).join('\n')}`,
+    );
+  } else {
+    sections.push('You have not submitted any scholarship applications yet.');
+  }
+  if (drafts.length > 0) {
+    sections.push(`Drafts (not submitted):\n${drafts.map(formatApplication).join('\n')}`);
+  }
+  return sections.join('\n\n');
+}
+
 /**
  * Grounded RAG Scholarship Chatbot (supports English 'en' and Tamil 'ta').
- * Never sends sensitive PII (phone, address, Aadhaar, bank details) to Gemini.
+ * Answers personal application-history questions from user-scoped records without sending them to Ollama.
  */
 export async function chatWithAssistant(params: {
   userId: string;
@@ -51,30 +251,105 @@ export async function chatWithAssistant(params: {
   const supabase = getSupabaseAdmin();
   const sessionId = params.sessionId || crypto.randomUUID();
 
-  // 1 & 2. Retrieve authorized student context (sanitized) + scholarships + applications
-  const [profileResult, detailsResult, scholarshipsResult] = await Promise.all([
-    supabase.from('profiles').select('full_name, phone').eq('id', params.userId).single(),
-    supabase
+  const personalProfileFields = getPersonalProfileFields(params.message);
+  if (personalProfileFields.length > 0) {
+    const { data: details, error: detailsError } = await supabase
       .from('student_details')
-      .select('state, degree, department, current_year, cgpa, percentage, annual_family_income, sports_achievements, awards')
+      .select(
+        'cgpa, percentage, annual_family_income, institution, university, degree, department, current_year, current_semester, state, district, financial_category, sports_achievements, extracurricular_activities, awards, certifications, special_achievements',
+      )
       .eq('user_id', params.userId)
-      .maybeSingle(),
-    supabase.from('scholarships').select('*').eq('is_active', true).order('deadline', { ascending: true }),
-  ]);
-  const queryError = [profileResult.error, detailsResult.error, scholarshipsResult.error].find((error) => error);
-  if (queryError) throw new AppError(500, queryError.message);
+      .maybeSingle();
+    if (detailsError) throw new AppError(500, detailsError.message);
 
-  const profile = profileResult.data;
-  const details = detailsResult.data;
-  const scholarships = scholarshipsResult.data;
+    let fullName: string | null = null;
+    if (personalProfileFields.some((field) => field.key === 'full_name')) {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', params.userId)
+        .maybeSingle();
+      if (profileError) throw new AppError(500, profileError.message);
+      fullName = profile?.full_name ?? null;
+    }
+
+    const answerText = formatPersonalProfile(details, personalProfileFields, params.language, fullName);
+    const { error: historyError } = await supabase.from('chatbot_messages').insert([
+      {
+        user_id: params.userId,
+        session_id: sessionId,
+        role: 'user',
+        language: params.language,
+        content: params.message,
+        sources: [],
+      },
+      {
+        user_id: params.userId,
+        session_id: sessionId,
+        role: 'assistant',
+        language: params.language,
+        content: answerText,
+        sources: [],
+      },
+    ]);
+    if (historyError) throw new AppError(500, historyError.message);
+
+    return {
+      session_id: sessionId,
+      language: params.language,
+      answer: answerText,
+      sources: [],
+    };
+  }
+
+  if (isApplicationHistoryQuestion(params.message)) {
+    const { data: applications, error: applicationsError } = await supabase
+      .from('applications')
+      .select('status, submitted_at, scholarships(name)')
+      .eq('user_id', params.userId)
+      .order('updated_at', { ascending: false });
+    if (applicationsError) throw new AppError(500, applicationsError.message);
+
+    const answerText = formatApplicationHistory(applications ?? []);
+    const { error: historyError } = await supabase.from('chatbot_messages').insert([
+      {
+        user_id: params.userId,
+        session_id: sessionId,
+        role: 'user',
+        language: params.language,
+        content: params.message,
+        sources: [],
+      },
+      {
+        user_id: params.userId,
+        session_id: sessionId,
+        role: 'assistant',
+        language: params.language,
+        content: answerText,
+        sources: [],
+      },
+    ]);
+    if (historyError) throw new AppError(500, historyError.message);
+
+    return {
+      session_id: sessionId,
+      language: params.language,
+      answer: answerText,
+      sources: [],
+    };
+  }
+
+  const { data: scholarships, error: scholarshipsError } = await supabase
+    .from('scholarships')
+    .select('*')
+    .eq('is_active', true)
+    .order('deadline', { ascending: true });
+  if (scholarshipsError) throw new AppError(500, scholarshipsError.message);
 
   const allScholarships = (scholarships ?? []) as ScholarshipRecord[];
   const relevantScholarships = rankRelevantScholarships(params.message, allScholarships);
-  const completion = computeProfileCompletion(profile?.full_name, profile?.phone, details);
 
-  // Compute deterministic eligibility summaries for relevant scholarships so Gemini never guesses eligibility
   const scholarshipContexts = relevantScholarships.map((sch) => {
-    const elig = evaluateEligibility(details, sch);
     return {
       id: sch.id,
       name: sch.name,
@@ -90,8 +365,6 @@ export async function chatWithAssistant(params: {
       required_documents: sch.required_documents,
       application_steps: sch.application_steps,
       official_url: sch.official_url,
-      deterministic_eligibility_status: elig.status,
-      deterministic_eligibility_summary: elig.summary,
     };
   });
 
@@ -128,45 +401,21 @@ export async function chatWithAssistant(params: {
     'You are ScholarAI Assistant, a grounded scholarship guidance chatbot.',
     languageInstruction,
     'STRICT RULES:',
-    '1. Answer ONLY using the public scholarship database context below.',
+    '1. Answer the user’s specific question using the contexts provided below.',
     '2. NEVER invent scholarship names, deadlines, amounts, URLs, or eligibility rules.',
-    '3. Do not make a personalized eligibility decision; direct students to the in-app eligibility results.',
+    '3. Do not claim to know the student’s personal application history or make a personalized eligibility decision; direct students to the in-app application and eligibility screens for those details.',
     '4. Always cite the relevant scholarship name(s) and whether the record is demo_sample or verified_official.',
     '5. If the requested information is not in the provided context, explicitly state that it is unavailable.',
   ].join('\n');
 
   const userPrompt = `RETRIEVED PUBLIC SCHOLARSHIPS:\n${JSON.stringify(publicScholarshipContexts, null, 2)}\n\nSTUDENT QUESTION:\n${params.message}`;
-
-  let answerText = '';
-  const ai = getGeminiClient();
-
-  if (ai) {
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `${systemPrompt}\n\n${userPrompt}`,
-      });
-      answerText = response.text?.trim() || '';
-    } catch (err) {
-      console.error('[Gemini Chat Error]', err instanceof Error ? err.message : 'unknown');
-    }
-  }
-
-  if (!answerText) {
-    // Grounded deterministic fallback when Gemini API key is not configured or unreachable
-    const topMatches = scholarshipContexts
-      .slice(0, 3)
-      .map(
-        (s) =>
-          `- ${s.name} [${s.source}] (Deadline: ${s.deadline}, Status: ${s.deterministic_eligibility_status})`,
-      )
-      .join('\n');
-
-    answerText =
-      params.language === 'ta'
-        ? `உங்கள் சுயவிவர நிறைவு: ${completion}%.\nதொடர்புடைய உதவித்தொகைகள்:\n${topMatches || 'பொருத்தமான உதவித்தொகைகள் எதுவும் கிடைக்கவில்லை.'}\n(குறிப்பு: முழுமையான AI பதிலுக்கு Gemini API அமைப்பு தேவை.)`
-        : `Your profile is ${completion}% complete. Based on our database records:\n${topMatches || 'No matching scholarships were found.'}\n(Note: Configure GEMINI_API_KEY on the backend for full conversational responses.)`;
-  }
+  const answerText = await generateOllamaResponse(
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    'chat',
+  );
 
   const { error: historyError } = await supabase.from('chatbot_messages').insert([
     {
@@ -205,11 +454,13 @@ export async function generateApplicationDraft(params: {
 }) {
   const supabase = getSupabaseAdmin();
 
-  const [{ data: profile }, { data: details }] = await Promise.all([
-    supabase.from('profiles').select('full_name').eq('id', params.userId).single(),
-    supabase.from('student_details').select('*').eq('user_id', params.userId).maybeSingle(),
-  ]);
+  const { data: details, error: detailsError } = await supabase
+    .from('student_details')
+    .select('user_id')
+    .eq('user_id', params.userId)
+    .maybeSingle();
 
+  if (detailsError) throw new AppError(500, detailsError.message);
   if (!details) {
     throw new AppError(400, 'Please complete your student profile before generating application drafts');
   }
@@ -225,13 +476,16 @@ export async function generateApplicationDraft(params: {
   }
 
   const langRule = params.language === 'ta' ? 'Write the draft in Tamil.' : 'Write the draft in English.';
-  const prompt = [
+  const systemPrompt = [
     `You are helping a student draft an editable '${params.taskType.replace(/_/g, ' ')}'.`,
     langRule,
     'STRICT INTEGRITY RULES:',
     '1. Do not assume or invent personal facts about the student.',
     '2. Use clear bracketed placeholders for personal details, achievements, marks, income, and goals.',
     '3. Keep the draft editable and remind the student to replace placeholders with accurate information.',
+  ]
+    .join('\n\n');
+  const userPrompt = [
     scholarship
       ? `TARGET SCHOLARSHIP:\nName: ${scholarship.name}\nProvider: ${scholarship.provider}\nDescription: ${scholarship.description}`
       : 'TARGET SCHOLARSHIP: General scholarship application',
@@ -239,30 +493,13 @@ export async function generateApplicationDraft(params: {
   ]
     .filter(Boolean)
     .join('\n\n');
-
-  let draftText = '';
-  const ai = getGeminiClient();
-  if (ai) {
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt,
-      });
-      draftText = response.text?.trim() || '';
-    } catch (err) {
-      console.error('[Gemini Writing Assistant Error]', err instanceof Error ? err.message : 'unknown');
-    }
-  }
-
-  if (!draftText) {
-    const degreePart = [details.degree, details.department].filter(Boolean).join(' in ');
-    const acadPart = details.cgpa
-      ? `maintaining a CGPA of ${details.cgpa}`
-      : details.percentage
-        ? `with an academic score of ${details.percentage}%`
-        : '[add your current academic score]';
-    draftText = `My name is ${profile?.full_name || '[Your Name]'}, currently pursuing ${degreePart || '[Your Degree]'} at ${details.institution || '[Your Institution]'}, ${acadPart}. ${details.awards ? `My recognized achievements include ${details.awards}. ` : ''}${details.extracurricular_activities ? `Outside coursework, I have participated in ${details.extracurricular_activities}. ` : ''}${scholarship ? `Receiving the ${scholarship.name} will directly support my academic progression and career goals.` : '[Add your educational and career goals here.]'}`;
-  }
+  const draftText = await generateOllamaResponse(
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    'writing',
+  );
 
   return {
     task_type: params.taskType,

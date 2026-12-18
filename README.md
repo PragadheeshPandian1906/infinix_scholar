@@ -43,7 +43,7 @@ Never paste the Supabase service-role key into SQL Editor, commit it, or put it 
 
 ## Environment files
 
-Create or update these files. Never commit secrets, and never put a Supabase service-role key or Gemini key in the frontend.
+Create or update these files. Never commit secrets or put a Supabase service-role key in the frontend.
 
 ### `frontend/.env`
 
@@ -68,9 +68,22 @@ PORT=5000
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-private-service-role-key
 ML_SERVICE_URL=http://127.0.0.1:8000
-GEMINI_API_KEY=your-gemini-api-key
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=llama3.2:3b
 ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081
 ```
+
+The chatbot and AI Writer use the local Ollama service; no model-provider API
+key is required. Install Ollama, start it, and download the configured model:
+
+```powershell
+ollama pull llama3.2:3b
+ollama list
+```
+
+The backend defaults to `http://127.0.0.1:11434` and `llama3.2:3b`. If Ollama
+runs on another machine, set `OLLAMA_BASE_URL` to that machine's reachable
+Ollama URL. Keep the Ollama service on a trusted network.
 
 The backend permits browser requests only from origins listed in
 `ALLOWED_ORIGINS`. If you open the web app from another host or port, add that
@@ -171,13 +184,14 @@ If the phone cannot reach the backend while both devices are on the same Wi-Fi:
 
 - Uploads support PDF, JPEG, PNG, and WEBP files up to 10 MB.
 - The application document categories are Aadhaar (`identity_proof`), marksheet, and family income certificate. Documents remain optional at initial submission; an admin can request one or more of these categories during review.
-- Admin review can open an attached PDF through a short-lived signed URL, approve individual documents as verified, and approve or reject an application. Application approval records ScholarAI's review decision, not an external scholarship award.
+- Admin review previews attached documents in a web popup (or the native in-app browser) using a short-lived signed URL, approves individual documents as verified, and approves or rejects applications. Application approval records ScholarAI's review decision, not an external scholarship award.
 - Text-based PDFs are read with `pypdf`. Pages without embedded text are rendered with `pypdfium2` and passed to Tesseract.
 - Images are read with Tesseract. Use clear, upright, high-resolution scans for best results.
 - OCR is decision support only; it does not prove document authenticity and must not automatically reject an application.
 - Scholarship recommendations use deterministic eligibility checks first, then a synthetic-relevance model to rank eligible matches when its ML artifact is available. The model does not predict actual scholarship awards; see [ml/README.md](./ml/README.md).
 - Supporting documents are optional for initial application submission. Scholarship document lists are guidance; an administrator may request documents during review.
-- Gemini receives public scholarship details and the question or writing prompt entered by the user; student profile, income, document, and application records are not sent as model context. Avoid entering sensitive identifiers in prompts. AI Writer drafts use placeholders for personal facts and require student review.
+- Personal application-history and saved-profile questions are answered directly from the authenticated student's own records; those private details are not sent to Ollama. General scholarship chat sends relevant public scholarship details and the user's question, not profile, income, document, or reviewer-comment data. The AI Writer uses placeholders instead of sending personal profile facts. Avoid entering sensitive identifiers in prompts and review all generated drafts.
+- If Ollama is unavailable or the configured model is missing, the API reports an error instead of returning a repeated generic answer. Confirm Ollama is running, run `ollama pull llama3.2:3b`, and check `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `backend/.env`.
 - Application status changes are stored in `application_status_history`. A document request moves an application to `documents_required`; the student's next submission is recorded as `resubmitted`, after which an administrator resumes review.
 - Every submitted/resubmitted version is saved as a read-only application snapshot for admin review.
 - Run `006_application_lifecycle_security.sql` after the existing migrations to enable `resubmitted`, store requested document types and submission snapshots, restrict direct status/verification edits, and atomically record authorized transitions and history.

@@ -8,7 +8,8 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL'),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(10, 'SUPABASE_SERVICE_ROLE_KEY is required'),
   ML_SERVICE_URL: z.string().url().default('http://127.0.0.1:8000'),
-  GEMINI_API_KEY: z.string().min(10, 'GEMINI_API_KEY is required'),
+  OLLAMA_BASE_URL: z.string().url().default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().default('llama3.2:3b'),
   ALLOWED_ORIGINS: z.string().default('http://localhost:8081'),
 });
 

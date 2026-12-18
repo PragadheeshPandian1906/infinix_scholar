@@ -44,8 +44,17 @@ All protected endpoints require `Authorization: Bearer <supabase_access_token>`.
 
 ## AI Assistant (`/api/chat`)
 - `GET /api/chat/history` — Conversation history.
-- `POST /api/chat` — Grounded Gemini RAG chatbot (`message`, `language`: `'en' | 'ta'`, optional `session_id`).
+- `POST /api/chat` — Grounded local Ollama RAG chatbot (`message`, `language`: `'en' | 'ta'`, optional `session_id`).
 - `POST /api/chat/writing-assistant` — Editable grounded application draft generator (`task_type`, optional `scholarship_id`, `prompt_question`, `language`).
+
+Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `backend/.env` (defaults:
+`http://127.0.0.1:11434` and `llama3.2:3b`). Start Ollama and pull the model
+with `ollama pull llama3.2:3b`. Connection, timeout, and model errors are
+returned as API errors rather than silently
+replaced with a generic response.
+Questions about the authenticated student's application history are answered
+from their own application records; saved profile-field questions are answered
+from their own student details. Neither private record set is sent to Ollama.
 
 ## Notifications (`/api/notifications`)
 - `GET /api/notifications` — Sync rule-based deadline/missing-doc/match alerts and return notifications.

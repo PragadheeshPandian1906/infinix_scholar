@@ -9,7 +9,8 @@
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-web-browser"
     ],
     "ios": {
       "supportsTablet": true

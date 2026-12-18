@@ -10,7 +10,7 @@ Express API (/api/*) ───────► Supabase Auth, PostgreSQL, private
         │
         ├── recommendations ─► FastAPI POST /ml/recommendations
         ├── document OCR ────► FastAPI POST /ml/ocr/verify
-        └── optional AI ─────► Gemini (server-side API key)
+        └── AI chat/writer ──► Local Ollama service (llama3.2:3b by default)
 ```
 
 The Expo app talks to Express for application data and uses Supabase Auth for
@@ -109,8 +109,8 @@ admin role.
 | `GET /api/notifications` | None | List own notifications | Student | `notifications` |
 | `PATCH /api/notifications/:id/read` | None | Mark own notification read | Student | `notifications` |
 | `GET /api/chat/history` | None | Current user's assistant history | Student | `chatbot_messages` |
-| `POST /api/chat` | `{ message, language?, session_id? }` | Grounded scholarship response and sources | Authenticated (student flow); rate-limited | `scholarships`, `chatbot_messages`; optional Gemini |
-| `POST /api/chat/writing-assistant` | `{ scholarship_id?, task_type, prompt_question?, language? }` | Editable writing draft | Student; rate-limited | Own profile and optional `scholarships`; optional Gemini |
+| `POST /api/chat` | `{ message, language?, session_id? }` | Grounded scholarship response and sources | Authenticated (student flow); rate-limited | `scholarships`, `chatbot_messages`; local Ollama |
+| `POST /api/chat/writing-assistant` | `{ scholarship_id?, task_type, prompt_question?, language? }` | Editable writing draft | Student; rate-limited | Own profile and optional `scholarships`; local Ollama |
 | `GET /api/admin/overview` | None | Admin dashboard totals and aggregated trends | Admin | `profiles`, `scholarships`, `applications` |
 | `GET /api/admin/students` | Optional `search` | Student directory | Admin | `profiles`, `student_details` |
 | `GET /api/admin/students/:id` | None | Student, documents, and applications | Admin | Profiles, details, documents, applications |
@@ -123,7 +123,10 @@ admin role.
 | `PATCH /api/admin/applications/:id/review` | `{ status, admin_comments?, requested_documents? }` | Review decision or request documents | Admin | Atomic transition RPC, history, snapshots, notifications |
 | `PATCH /api/admin/documents/:id/verify` | `{ verification_status, reviewer_notes? }` | Admin approves or flags an uploaded document | Admin | Documents and verification results; notification |
 
-The FastAPI service exposes `GET /health`, `POST /ml/recommendations`, and
+The Ollama service and model are configured with `OLLAMA_BASE_URL` and
+`OLLAMA_MODEL` in `backend/.env`; defaults are `http://127.0.0.1:11434` and
+`llama3.2:3b`. Only the backend calls Ollama. The FastAPI service exposes
+`GET /health`, `POST /ml/recommendations`, and
 `POST /ml/ocr/verify`. It is intended for backend-to-ML traffic on the
 configured `ML_SERVICE_URL`, not direct browser or phone access.
 

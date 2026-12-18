@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Card, ErrorBanner, LoadingState, ScreenContainer, StatusBadge } from '../../../components/ui';
+import { DocumentPreviewButton } from '../../../components/DocumentPreviewButton';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
 import { getDocumentTypeLabel } from '../../../constants/documentTypes';
 import { apiRequest } from '../../../services/api';
@@ -52,11 +53,20 @@ export default function AdminStudentDetailsScreen() {
           <Card>
             <Text style={Typography.h3}>Uploaded Documents ({data.documents.length})</Text>
             {data.documents.map((doc) => (
-              <View key={doc.id} style={stylesRow}>
-                <Text style={Typography.body}>
-                  {getDocumentTypeLabel(doc.document_type)} — {doc.file_name}
-                </Text>
-                <StatusBadge status={doc.verification_status} />
+              <View key={doc.id} style={stylesDocument}>
+                <View style={stylesRow}>
+                  <Text style={[Typography.body, { flex: 1 }]}>
+                    {getDocumentTypeLabel(doc.document_type)} — {doc.file_name}
+                  </Text>
+                  <StatusBadge status={doc.verification_status} />
+                </View>
+                <DocumentPreviewButton
+                  documentId={doc.id}
+                  fileName={doc.file_name}
+                  mimeType={doc.mime_type}
+                  onError={setError}
+                  style={{ alignSelf: 'flex-start' }}
+                />
               </View>
             ))}
           </Card>
@@ -80,6 +90,13 @@ const stylesRow = {
   flexDirection: 'row' as const,
   justifyContent: 'space-between' as const,
   alignItems: 'center' as const,
+  paddingTop: Spacing.xs,
+  borderTopWidth: 1,
+  borderTopColor: Colors.border,
+};
+
+const stylesDocument = {
+  gap: Spacing.xs,
   paddingTop: Spacing.xs,
   borderTopWidth: 1,
   borderTopColor: Colors.border,

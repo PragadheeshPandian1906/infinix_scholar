@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/config/supabase.js', () => ({
+  DOCUMENTS_BUCKET: 'student-documents',
   getSupabaseAdmin: mocks.getSupabaseAdmin,
 }));
 
@@ -81,7 +82,7 @@ describe('CORS origin policy', () => {
     expect(response.body.error).toBe('Insufficient permissions for this resource');
   });
 
-  it('allows admins to request a signed URL for application document review', async () => {
+  it('returns a signed document URL to admins for document preview', async () => {
     const makeQuery = (result: { data: unknown; error: { message: string } | null }) => {
       const query = {
         select: () => query,
@@ -94,9 +95,9 @@ describe('CORS origin policy', () => {
       auth: {
         getUser: async () => ({ data: { user: { id: 'admin-id' } }, error: null }),
       },
-      from: (table: string) =>
-        table === 'profiles'
-          ? makeQuery({
+      from: (table: string) => {
+        if (table === 'profiles') {
+          return makeQuery({
               data: {
                 id: 'admin-id',
                 email: 'admin@example.com',
@@ -105,15 +106,41 @@ describe('CORS origin policy', () => {
                 preferred_language: 'en',
               },
               error: null,
-            })
-          : makeQuery({ data: null, error: { message: 'not found' } }),
+            });
+        }
+        return makeQuery({
+          data: {
+            id: 'document-id',
+            user_id: 'student-id',
+            storage_path: 'student-id/document.pdf',
+            file_name: 'document.pdf',
+          },
+          error: null,
+        });
+      },
+      storage: {
+        from: (bucket: string) => {
+          expect(bucket).toBe('student-documents');
+          return {
+            createSignedUrl: async (path: string, expiresIn: number) => {
+              expect(path).toBe('student-id/document.pdf');
+              expect(expiresIn).toBe(300);
+              return {
+                data: { signedUrl: 'https://storage.example/signed/document.pdf' },
+                error: null,
+              };
+            },
+          };
+        },
+      },
     });
 
     const response = await request(createApp())
       .get('/api/documents/document-id/signed-url')
       .set('Authorization', 'Bearer valid-admin-token')
-      .expect(404);
+      .expect(200);
 
-    expect(response.body.error).toBe('Document not found');
+    expect(response.body.data.signedUrl).toBe('https://storage.example/signed/document.pdf');
+    expect(response.body.data.expiresInSeconds).toBe(300);
   });
 });
